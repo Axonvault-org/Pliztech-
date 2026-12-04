@@ -74,6 +74,11 @@ import {
 } from '@/lib/beg/tier-progression';
 import { ensurePermissionRationale } from '@/lib/compliance/media-permission';
 import { formatAmountInput } from '@/lib/money/input-format';
+import {
+  browseHrefForCreateRequest,
+  consumeProfileCompletedNotice,
+  kycHrefForCreateRequest,
+} from '@/lib/navigation/donation-request-flow';
 import { promptDonationRequestReadiness } from '@/lib/user/prompt-request-readiness';
 import {
   calculateWithdrawalFeesDisplay,
@@ -192,6 +197,12 @@ function trustCardForProgress(progress: TrustProgress | null) {
   });
 }
 
+function firstParam(value: string | string[] | undefined): string | undefined {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && value[0]) return value[0];
+  return undefined;
+}
+
 export default function CreateScreen() {
   const { user, signOut } = useCurrentUser();
   const { unreadCount } = useUnreadNotificationCount();
@@ -248,7 +259,14 @@ export default function CreateScreen() {
     if (parsedAmount == null || parsedAmount < 100) return null;
     return getBegAmountTierError(parsedAmount, user);
   }, [parsedAmount, user]);
-  const amountDisplayError = errors.amount?.message ?? amountTierError ?? undefined;
+  const amountFormError = errors.amount?.message;
+  const showTierInlineError =
+    amountTierError != null &&
+    parsedAmount != null &&
+    parsedAmount > 10_000 &&
+    parsedAmount <= 200_000;
+  const amountDisplayError =
+    amountFormError ?? (showTierInlineError ? undefined : amountTierError ?? undefined);
   const continueDisabled = isSubmitting || !isValid || amountTierError != null;
   const fees =
     parsedAmount != null && parsedAmount >= 100
@@ -293,6 +311,27 @@ export default function CreateScreen() {
   useEffect(() => {
     void loadTrustProgress();
   }, [loadTrustProgress]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (consumeProfileCompletedNotice()) {
+        setProfileCompletedNotice(true);
+      }
+    }, [])
+  );
+
+  useEffect(() => {
+    const amountRaw = firstParam(flowParams.amountRequested);
+    if (amountRaw) {
+      const formatted = formatAmountInput(amountRaw);
+      if (formatted) {
+        setValue('amount', formatted, { shouldDirty: true, shouldValidate: true });
+      }
+    }
+    if (firstParam(flowParams.profileCompleted) === '1') {
+      setProfileCompletedNotice(true);
+    }
+  }, [flowParams.amountRequested, flowParams.profileCompleted, setValue]);
 
   useEffect(() => {
     if (isEdit) return;
@@ -612,6 +651,14 @@ export default function CreateScreen() {
                 : 'Share your need and let the community\nshow up for you. 💙'}
             </Text>
           </LinearGradient>
+
+          {profileCompletedNotice ? (
+            <View style={styles.profileNotice}>
+              <Text style={styles.profileNoticeText}>
+                Profile complete. Finish your request below.
+              </Text>
+            </View>
+          ) : null}
 
           <RequestLimitAlert
             limit={trustCard ? formatNaira(trustCard.maxAmount) : ''}
