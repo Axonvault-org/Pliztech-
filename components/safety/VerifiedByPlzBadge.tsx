@@ -14,7 +14,7 @@ export function VerifiedByPlzBadge({ compact = false }: VerifiedByPlzBadgeProps)
       accessibilityRole="text"
       accessibilityLabel="Verified request"
     >
-      <Ionicons name="shield-checkmark" size={compact ? 12 : 14} color="#047857" />
+      <Ionicons name="checkmark" size={compact ? 11 : 13} color="#0B6B45" />
       <Text style={[styles.text, compact && styles.textCompact]}>Verified Request</Text>
     </View>
   );
@@ -25,22 +25,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 4,
-    backgroundColor: '#D1FAE5',
+    gap: 3,
+    height: 22,
+    backgroundColor: '#D6F5E5',
     paddingHorizontal: 8,
-    paddingVertical: 4,
     borderRadius: 999,
   },
   badgeCompact: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    height: 19,
+    paddingHorizontal: 7,
   },
   text: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
-    color: '#047857',
+    color: '#0B6B45',
   },
   textCompact: {
-    fontSize: 10,
+    fontSize: 11,
   },
 });

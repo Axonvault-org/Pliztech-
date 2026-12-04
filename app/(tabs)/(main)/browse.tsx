@@ -82,12 +82,15 @@ export default function BrowseScreen() {
         category: apiCategory,
         accessToken: token,
       });
-      return begs.map(feedBegToBrowseRequest);
+      return begs;
     },
     staleTime: STALE_TIMES.begsFeed,
   });
 
-  const requests = begsQuery.data ?? [];
+  const requests = useMemo(
+    () => (begsQuery.data ?? []).map(feedBegToBrowseRequest),
+    [begsQuery.data]
+  );
   const loading = begsQuery.isLoading;
   const refreshing = begsQuery.isFetching && !begsQuery.isLoading;
   const error =
@@ -203,14 +206,8 @@ export default function BrowseScreen() {
   );
 
   return (
-    <Screen backgroundColor="#FFFFFF">
-      <AppHeaderLogoRow
-        onPressBack={
-          fromCreateRequest
-            ? () => exitToCreateRequestFlow(amountRequested)
-            : undefined
-        }
-      />
+    <Screen backgroundColor="#FFFFFF" includeBottomSafeArea={false}>
+      <AppHeaderLogoRow />
 
       <FlatList
         data={filteredRequests}

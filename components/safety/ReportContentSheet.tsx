@@ -23,7 +23,8 @@ import { formatPlizApiErrorForUser } from '@/lib/api/types';
 export type ReportTarget =
   | { type: 'beg'; id: string; label?: string }
   | { type: 'user'; id: string; label?: string }
-  | { type: 'story'; id: string; label?: string };
+  | { type: 'story'; id: string; label?: string }
+  | { type: 'comment'; id: string; label?: string };
 
 type ReportContentSheetProps = {
   visible: boolean;
@@ -81,7 +82,9 @@ export function ReportContentSheet({
         ? 'Report user'
         : target?.type === 'story'
           ? 'Report story'
-          : 'Report content';
+          : target?.type === 'comment'
+            ? 'Report comment'
+            : 'Report content';
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>

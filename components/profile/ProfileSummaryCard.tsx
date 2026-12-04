@@ -3,8 +3,9 @@ import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { ProfileAvatarRing } from '@/components/profile/ProfileAvatarRing';
 import { ProfilePictureViewerModal } from '@/components/profile/ProfilePictureViewerModal';
-import { isRasterAvatarUrl } from '@/components/request/RequesterAvatar';
+import { avatarDisplayUrl } from '@/components/request/RequesterAvatar';
 import { Text } from '@/components/Text';
 
 function formatNaira(amount: number) {
@@ -58,11 +59,12 @@ export function ProfileSummaryCard({
     setImageFailed(false);
   }, [avatarUrl]);
 
-  const canShowImage =
-    !maskAvatar && isRasterAvatarUrl(avatarUrl) && !imageFailed;
+  const displayUrl = avatarDisplayUrl(avatarUrl);
+  const canShowImage = !maskAvatar && Boolean(displayUrl) && !imageFailed;
   const canPreview = previewPhoto && canShowImage;
 
   const avatarBody = (
+    <ProfileAvatarRing imageSize={72} style={styles.avatarRing}>
     <View
       style={[
         styles.avatar,
@@ -71,7 +73,7 @@ export function ProfileSummaryCard({
     >
       {canShowImage ? (
         <Image
-          source={{ uri: avatarUrl!.trim() }}
+          source={{ uri: displayUrl! }}
           style={styles.avatarImage}
           contentFit="cover"
           onError={() => setImageFailed(true)}
@@ -82,6 +84,7 @@ export function ProfileSummaryCard({
         <Text style={styles.avatarText}>{maskAvatar ? '?' : initials}</Text>
       )}
     </View>
+    </ProfileAvatarRing>
   );
 
   return (
@@ -149,7 +152,7 @@ export function ProfileSummaryCard({
 
       <ProfilePictureViewerModal
         visible={previewOpen}
-        imageUrl={canPreview ? avatarUrl ?? null : null}
+        imageUrl={canPreview ? displayUrl : null}
         title={fullName}
         onClose={() => setPreviewOpen(false)}
       />
@@ -175,18 +178,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginBottom: 20,
   },
+  avatarRing: {
+    marginRight: 16,
+  },
   avatar: {
     width: 72,
     height: 72,
     borderRadius: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 16,
     overflow: 'hidden',
   },
   avatarImage: {
-    width: '100%',
-    height: '100%',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
   },
   avatarPressed: {
     opacity: 0.88,

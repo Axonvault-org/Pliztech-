@@ -25,30 +25,26 @@ export function QuickActions({
           <ActionCard
             icon="heart"
             title="Ask for Help"
-            subtitle="Create Request"
             variant="gradient"
             onPress={onAskForHelp}
           />
         </View>
-        <View style={styles.gap} />
         <View style={styles.cardWrap}>
           <ActionCard
             icon="search"
             title="Browse Requests"
-            subtitle="Support Others"
             variant="solid"
             onPress={onBrowseRequests}
           />
         </View>
-      </View>
-      <View style={styles.singleRow}>
-        <ActionCard
-          icon="pulse-outline"
-          title="Community Purse"
-          subtitle="Support Many People"
-          variant="solid"
-          onPress={onCommunityPulse}
-        />
+        <View style={styles.cardWrap}>
+          <ActionCard
+            icon="pulse-outline"
+            title="Community Purse"
+            variant="solid"
+            onPress={onCommunityPulse}
+          />
+        </View>
       </View>
     </View>
   );
@@ -66,15 +62,10 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 8,
   },
   cardWrap: {
     flex: 1,
-  },
-  gap: {
-    width: 12,
-  },
-  singleRow: {
-    marginTop: 12,
+    minWidth: 0,
   },
 });

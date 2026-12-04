@@ -55,11 +55,15 @@ function firstQueryParam(value: string | string[] | undefined): string {
 export default function ActivityScreen() {
   const { signOut } = useCurrentUser();
   const { hasUnseenStories, markStoriesSeen, refreshStoryStatus } = useStoryIndicator();
-  const params = useLocalSearchParams<{ openPastBeg?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    openPastBeg?: string | string[];
+    tab?: string | string[];
+  }>();
   const openPastBegParam = useMemo(
     () => firstQueryParam(params.openPastBeg),
     [params.openPastBeg]
   );
+  const tabParam = useMemo(() => firstQueryParam(params.tab), [params.tab]);
 
   const [activeTab, setActiveTab] = useState<ActivityType>('requests');
 
@@ -92,6 +96,13 @@ export default function ActivityScreen() {
       void refreshStoryStatus();
     }, [refreshStoryStatus])
   );
+
+  useEffect(() => {
+    if (tabParam === 'requests' || tabParam === 'giving' || tabParam === 'stories') {
+      setActiveTab(tabParam);
+      router.setParams({ tab: '' });
+    }
+  }, [tabParam]);
 
   useEffect(() => {
     if (activeTab === 'stories') {
@@ -423,7 +434,11 @@ export default function ActivityScreen() {
   );
 
   return (
-    <Screen backgroundColor="#FFFFFF">
+    <Screen
+      backgroundColor="#FFFFFF"
+      includeBottomSafeArea={false}
+      contentPaddingBottom={0}
+    >
       <AppHeaderLogoRow />
 
       <FlatList<ListItem>

@@ -20,6 +20,9 @@ export type InitializeDonationBody = {
   /** Backend accepts card | transfer | ussd (`bank` is normalized to transfer). */
   paymentMethod: DonationPaymentMethod;
   isAnonymous?: boolean;
+  /** Guest checkout payer. Stored for records and sent to Flutterwave. The gift stays anonymous. */
+  guestName?: string;
+  guestEmail?: string;
   /** Optional note to the recipient (if API supports it). */
   message?: string;
   savedCardId?: string;
@@ -67,8 +70,34 @@ export type VerifyDonationApiResult = {
     amount?: number;
     reference?: string;
     status?: string;
+    /** True only after a verified guest donation that has not answered yet. */
+    guest_consent_pending?: boolean;
   };
 };
+
+/** Save the guest's marketing choice. The donation is already confirmed. */
+export async function recordGuestMarketingConsent(
+  paymentReference: string,
+  consent: boolean
+): Promise<void> {
+  const res = await fetch(apiUrl('/api/donations/guest-consent'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ paymentReference, consent }),
+  });
+  let json: { success?: boolean; message?: string } = {};
+  try {
+    json = (await res.json()) as { success?: boolean; message?: string };
+  } catch {
+    throw new PlizApiError('Could not save your choice.', res.status);
+  }
+  if (!res.ok || json.success !== true) {
+    throw new PlizApiError(json.message ?? 'Could not save your choice.', res.status);
+  }
+}
 
 export type CancelDonationApiResult = {
   status: string;
@@ -243,29 +272,57 @@ export async function waitForDonationVerification(
   return null;
 }
 
+/** Checkout without an account. The donation is stored as anonymous. */
+export async function initializeGuestDonation(body: {
+  begId: string;
+  amount: number;
+  guestName: string;
+  guestEmail: string;
+  callbackUrl?: string;
+}): Promise<InitializeDonationCheckoutResult> {
+  const result = await initializeDonation(null, {
+    begId: body.begId,
+    amount: body.amount,
+    paymentMethod: 'card',
+    isAnonymous: true,
+    guestName: body.guestName,
+    guestEmail: body.guestEmail,
+    callbackUrl: body.callbackUrl,
+  });
+  if (result.kind !== 'checkout') {
+    throw new PlizApiError('Could not open payment.', 500);
+  }
+  return result;
+}
+
 /**
  * POST /api/donations/initialize — Flutterwave checkout URL or saved-card charge.
  */
 export async function initializeDonation(
-  accessToken: string,
+  accessToken: string | null,
   body: InitializeDonationBody
 ): Promise<InitializeDonationResult> {
   const url = apiUrl('/api/donations/initialize');
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  if (accessToken?.trim()) {
+    headers.Authorization = `Bearer ${accessToken.trim()}`;
+  }
 
   let res: Response;
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers,
       body: JSON.stringify({
         begId: body.begId,
         amount: body.amount,
         paymentMethod: toApiPaymentMethod(body.paymentMethod),
         isAnonymous: body.isAnonymous ?? false,
+        ...(body.guestName?.trim() ? { guestName: body.guestName.trim() } : {}),
+        ...(body.guestEmail?.trim() ? { guestEmail: body.guestEmail.trim() } : {}),
         ...(body.message != null && body.message !== ''
           ? { message: body.message }
           : {}),

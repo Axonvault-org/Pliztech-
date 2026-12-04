@@ -11,13 +11,20 @@ export type StoryAuthor = {
   isAnonymous: boolean;
 };
 
+export type StoryHelp = {
+  amountRaised: number;
+  peopleHelped: number;
+};
+
 export type StoryItem = {
   id: string;
+  userId?: string;
   content: string;
   isApproved: boolean;
   isVisible: boolean;
   createdAt: string;
   updatedAt: string;
+  help?: StoryHelp | null;
   user: StoryAuthor;
 };
 

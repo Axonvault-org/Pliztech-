@@ -38,6 +38,7 @@ export type BegApiCategory =
 export type BegExpiryHours = 24 | 72 | 168;
 
 export type CreateBegBody = {
+  title: string;
   description: string;
   category: BegApiCategory;
   amountRequested: number;
@@ -50,6 +51,7 @@ export type CreateBegBody = {
 
 export type CreatedBeg = {
   id: string;
+  title?: string | null;
   description: string | null;
   categoryId: string;
   amountRequested: number;
@@ -114,7 +116,7 @@ export function uiCategoryToApiCategory(uiCategoryId: string): BegApiCategory {
   return UI_CATEGORY_TO_API[uiCategoryId] ?? 'other';
 }
 
-/** Backend: max 40 words, 300 characters (BegService). */
+/** Backend: 10–60 words, 300 characters (BegService). */
 export function clampBegDescriptionForApi(description: string): string {
   return clampBegDescription(description);
 }
@@ -134,6 +136,7 @@ export async function createBeg(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify({
+      title: body.title,
       description: body.description,
       category: body.category,
       amountRequested: body.amountRequested,
@@ -171,6 +174,212 @@ export async function createBeg(
   }
 
   return { beg: data.data.beg, message: data.message ?? 'Beg created' };
+}
+
+export type UpdateBegBody = {
+  title?: string;
+  description?: string;
+  category?: BegApiCategory;
+  amountRequested?: number;
+  expiryHours?: BegExpiryHours;
+  isAnonymous?: boolean;
+  mediaType?: 'video' | 'audio' | 'text';
+};
+
+/** PUT /api/begs/:id — owner edit while the request is still pending approval. */
+export async function updateBeg(
+  accessToken: string,
+  begId: string,
+  body: UpdateBegBody
+): Promise<{ beg: BegFeedItem; message: string }> {
+  const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}`), {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+
+  const data = json as {
+    success?: boolean;
+    message?: string;
+    errors?: { field: string; message: string }[];
+    data?: { beg: BegFeedItem };
+  };
+
+  if (!res.ok || data.success !== true || !data.data?.beg) {
+    throw new PlizApiError(
+      data.message ?? `Request failed (${res.status})`,
+      res.status,
+      Array.isArray(data.errors) ? data.errors : []
+    );
+  }
+
+  return { beg: normalizeBegFeedItem(data.data.beg), message: data.message ?? 'Request updated' };
+}
+
+async function postBegAction(
+  accessToken: string,
+  path: string
+): Promise<string> {
+  const res = await fetch(apiUrl(path), {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+
+  const data = json as { success?: boolean; message?: string };
+  if (!res.ok || data.success !== true) {
+    throw new PlizApiError(data.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return data.message ?? 'Done';
+}
+
+/** POST /api/begs/:id/cancel — owner cancel before the request is completed. */
+export function cancelOwnBeg(accessToken: string, begId: string): Promise<string> {
+  return postBegAction(accessToken, `/api/begs/${encodeURIComponent(begId)}/cancel`);
+}
+
+/** POST /api/begs/:id/delete — owner soft-delete. Funded donations are marked for refund. */
+export function deleteOwnBeg(accessToken: string, begId: string): Promise<string> {
+  return postBegAction(accessToken, `/api/begs/${encodeURIComponent(begId)}/delete`);
+}
+
+/** POST /api/begs/:id/reshare — owner allows or blocks other people from sharing. */
+export async function setOwnBegReshare(
+  accessToken: string,
+  begId: string,
+  enabled: boolean
+): Promise<boolean> {
+  const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}/reshare`), {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ enabled }),
+  });
+
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+
+  const data = json as { success?: boolean; message?: string; data?: { allowReshare?: boolean } };
+  if (!res.ok || data.success !== true) {
+    throw new PlizApiError(data.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return data.data?.allowReshare ?? enabled;
+}
+
+/** POST /api/begs/:id/view — count one open of a shared link. */
+export async function recordSharedRequestView(
+  begId: string
+): Promise<{ viewCount: number; impressionCount: number }> {
+  const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}/view`), {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  });
+
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+
+  const data = json as {
+    success?: boolean;
+    message?: string;
+    data?: { viewCount?: number; impressionCount?: number };
+  };
+  if (!res.ok || data.success !== true) {
+    throw new PlizApiError(data.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return {
+    viewCount: Number(data.data?.viewCount) || 0,
+    impressionCount: Number(data.data?.impressionCount) || 0,
+  };
+}
+
+export type BegUpdateItem = {
+  id: string;
+  begId: string;
+  userId: string;
+  body: string;
+  createdAt: string;
+};
+
+export async function getBegUpdates(begId: string, accessToken?: string | null): Promise<BegUpdateItem[]> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (accessToken?.trim()) headers.Authorization = `Bearer ${accessToken.trim()}`;
+  const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}/updates`), {
+    method: 'GET',
+    headers,
+  });
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+  const data = json as { success?: boolean; message?: string; data?: { updates?: BegUpdateItem[] } };
+  if (!res.ok || data.success !== true) {
+    throw new PlizApiError(data.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return data.data?.updates ?? [];
+}
+
+export async function postBegUpdate(
+  accessToken: string,
+  begId: string,
+  body: string
+): Promise<BegUpdateItem> {
+  const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}/updates`), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ body }),
+  });
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+  const data = json as {
+    success?: boolean;
+    message?: string;
+    data?: { update?: BegUpdateItem };
+  };
+  if (!res.ok || data.success !== true || !data.data?.update) {
+    throw new PlizApiError(data.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return data.data.update;
 }
 
 /** GET /api/begs/trust/progress — current tier, limits, and next unlocks. */
@@ -320,21 +529,29 @@ export type BegFeedItem = {
   owner_avatar_url?: string;
   /** Owner completed KYC; shown even when the request is anonymous. */
   ownerKycVerified?: boolean;
-  /** Legacy — newer begs may omit title */
-  title?: string;
+  /** Stored headline. Older requests omit this and fall back to the description. */
+  title?: string | null;
+  expiryHours?: number;
   description: string | null;
-  category: {
+  category?: {
     id: string;
     name: string;
     slug: string;
     icon: string | null;
-  };
+  } | null;
   amountRequested: number;
   amountRaised: number;
   percentFunded?: number;
   evidenceCount?: number;
+  reactionCount?: number;
+  commentCount?: number;
   status: string;
   approved: boolean;
+  approvedAt?: string | null;
+  /** When false, only the requester can share this request. */
+  allowReshare?: boolean;
+  viewCount?: number;
+  impressionCount?: number;
   isWithdrawn?: boolean;
   withdrawnAt?: string | null;
   expiresAt: string;
@@ -352,9 +569,15 @@ export type GetBegsFeedResult = {
   pagination: { page: number; limit: number; total: number; pages: number };
 };
 
-/**
- * Map API category slug to Ask-for-help UI category id (for icons / filters).
- */
+function begCategorySlug(beg: BegFeedItem): string {
+  return beg.category?.slug || 'other';
+}
+
+function begCategoryLabel(beg: BegFeedItem): string {
+  return beg.category?.name?.trim() || 'Help';
+}
+
+/** Map API category slug to Ask-for-help UI category id (for icons / filters). */
 export function apiCategorySlugToUiCategoryId(slug: string): string {
   const map: Record<string, string> = {
     food: 'food',
@@ -484,7 +707,7 @@ export async function getMyBegs(
 }
 
 function categoryIconForBeg(beg: BegFeedItem): keyof typeof Ionicons.glyphMap {
-  const uiId = apiCategorySlugToUiCategoryId(beg.category.slug);
+  const uiId = apiCategorySlugToUiCategoryId(begCategorySlug(beg));
   const cat = REQUEST_CATEGORIES.find((c) => c.id === uiId);
   return (cat?.icon ?? 'help-outline') as keyof typeof Ionicons.glyphMap;
 }
@@ -493,14 +716,14 @@ function categoryIconForBeg(beg: BegFeedItem): keyof typeof Ionicons.glyphMap {
 export function begFeedItemToActivityRequest(beg: BegFeedItem): ActivityRequest {
   return {
     id: beg.id,
-    title: (beg.title ?? '').trim() || 'Request',
+    title: begHeadline(beg),
     timeAgo: formatBegCreatedTimeAgo(beg.createdAt),
     expiresLabel: !beg.approved
       ? 'After approval'
       : formatBegExpiresLabel(beg.expiresAt),
     status: mapBegStatusToActivityStatus(beg),
     amount: Math.round(Number(beg.amountRequested) || 0),
-    categoryId: apiCategorySlugToUiCategoryId(beg.category.slug),
+    categoryId: apiCategorySlugToUiCategoryId(begCategorySlug(beg)),
     icon: categoryIconForBeg(beg),
   };
 }
@@ -547,6 +770,10 @@ export function feedBegAvatarLetter(beg: BegFeedItem): string {
   return ch ? ch.toUpperCase() : '?';
 }
 
+function begHeadline(beg: BegFeedItem): string {
+  return beg.title?.trim() || beg.description?.trim() || 'Request';
+}
+
 /** Human-readable time until expiry for dashboard cards. */
 export function formatBegExpiresLabel(iso: string | undefined): string {
   if (!iso) return '—';
@@ -581,10 +808,7 @@ export function feedBegToBrowseRequest(beg: BegFeedItem): BrowseRequest {
   const initial = feedBegAvatarLetter(beg);
   const tr = beg.timeRemaining ?? '—';
   const timeLeft = tr === 'Expired' ? 'Expired' : `${tr} left`;
-  const text =
-    beg.description?.trim() ||
-    beg.title?.trim() ||
-    'Request';
+  const text = begHeadline(beg);
 
   const raised = Math.round(Number(beg.amountRaised) || 0);
   const goal = Math.round(Number(beg.amountRequested) || 0);
@@ -599,17 +823,23 @@ export function feedBegToBrowseRequest(beg: BegFeedItem): BrowseRequest {
     avatarColor: avatarColorFromSeed(beg.userId || beg.id),
     avatarUrl: mapBegAvatar(beg),
     timeLeft,
-    categoryId: apiCategorySlugToUiCategoryId(beg.category.slug),
-    categoryLabel: beg.category.name,
+    categoryId: apiCategorySlugToUiCategoryId(begCategorySlug(beg)),
+    categoryLabel: begCategoryLabel(beg),
     text,
+    excerpt: beg.description?.trim() || '',
     raised,
     goal,
     percent: Math.min(100, Math.max(0, pct)),
     evidenceCount: Math.max(0, Number(beg.evidenceCount) || 0),
+    reactionCount: Math.max(0, Number(beg.reactionCount) || 0),
+    commentCount: Math.max(0, Number(beg.commentCount) || 0),
     createdAt: beg.createdAt,
     expiresAt: beg.expiresAt,
     ownerUserId: beg.userId,
     canDonate: begAcceptsDonations(beg),
+    approved: beg.approved,
+    begStatus: beg.status,
+    allowReshare: beg.allowReshare !== false,
     badge: verifiedBadgeForBeg(beg.approved),
     ownerKycVerified: Boolean(beg.ownerKycVerified),
   };
@@ -640,10 +870,7 @@ export function feedBegToTrendingRequest(beg: BegFeedItem): TrendingRequest {
   const pct =
     beg.percentFunded ??
     (goal > 0 ? Math.round((raised / goal) * 100) : 0);
-  const text =
-    beg.description?.trim() ||
-    beg.title?.trim() ||
-    'Request';
+  const text = begHeadline(beg);
 
   return {
     id: beg.id,
@@ -654,13 +881,20 @@ export function feedBegToTrendingRequest(beg: BegFeedItem): TrendingRequest {
     timeAgo: formatBegCreatedTimeAgo(beg.createdAt),
     expiresInLabel: formatBegExpiresLabel(beg.expiresAt),
     text,
+    excerpt: beg.description?.trim() || '',
     raised,
     goal,
     percent: Math.min(100, Math.max(0, pct)),
+    categoryLabel: begCategoryLabel(beg),
     evidenceCount: Math.max(0, Number(beg.evidenceCount) || 0),
+    reactionCount: Math.max(0, Number(beg.reactionCount) || 0),
+    commentCount: Math.max(0, Number(beg.commentCount) || 0),
     createdAt: beg.createdAt,
     ownerUserId: beg.userId,
     canDonate: begAcceptsDonations(beg),
+    approved: beg.approved,
+    begStatus: beg.status,
+    allowReshare: beg.allowReshare !== false,
     badge: verifiedBadgeForBeg(beg.approved),
     ownerKycVerified: Boolean(beg.ownerKycVerified),
   };
@@ -743,19 +977,10 @@ export function begFeedItemToRequestDetail(beg: BegFeedItem): RequestDetail {
   const pct =
     beg.percentFunded ??
     (goal > 0 ? Math.round((raised / goal) * 100) : 0);
-  const text =
-    beg.description?.trim() ||
-    beg.title?.trim() ||
-    'Request';
-
   const titleLine = beg.title?.trim() ?? '';
   const descLine = beg.description?.trim() ?? '';
-  let fullDescription: string;
-  if (descLine && titleLine && descLine !== titleLine) {
-    fullDescription = `${titleLine}\n\n${descLine}`;
-  } else {
-    fullDescription = descLine || titleLine || 'No details provided.';
-  }
+  const text = titleLine || descLine || 'Request';
+  const fullDescription = descLine || (titleLine ? '' : 'No details provided.');
 
   const tr = beg.timeRemaining ?? '—';
   const timeRemaining =
@@ -778,8 +1003,9 @@ export function begFeedItemToRequestDetail(beg: BegFeedItem): RequestDetail {
     avatarColor: avatarColorFromSeed(beg.userId || beg.id),
     avatarUrl: mapBegAvatar(beg),
     timeLeft: timeRemaining,
-    categoryId: apiCategorySlugToUiCategoryId(beg.category.slug),
-    categoryLabel: beg.category.name,
+    categoryId: apiCategorySlugToUiCategoryId(begCategorySlug(beg)),
+    categoryLabel: begCategoryLabel(beg),
+    title: titleLine || undefined,
     text,
     raised,
     goal,
@@ -795,7 +1021,9 @@ export function begFeedItemToRequestDetail(beg: BegFeedItem): RequestDetail {
     crowns: 0,
     messages: 0,
     approved: beg.approved,
+    approvedAt: beg.approvedAt ?? null,
     canDonate,
+    allowReshare: beg.allowReshare !== false,
     viewerDonation: beg.viewerDonation ?? null,
     begStatus: beg.status,
     isWithdrawn: Boolean(beg.isWithdrawn),
@@ -806,6 +1034,7 @@ export function begFeedItemToRequestDetail(beg: BegFeedItem): RequestDetail {
 
 export type HiddenBegRow = {
   id: string;
+  title?: string | null;
   description: string;
   status: string;
   amountRequested: number;

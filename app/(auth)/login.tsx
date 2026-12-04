@@ -43,11 +43,13 @@ const COLORS = {
 
 export default function LoginScreen() {
   const { refreshUser } = useCurrentUser();
-  const { registered, session, passwordReset } = useLocalSearchParams<{
+  const { registered, session, passwordReset, next } = useLocalSearchParams<{
     registered?: string;
     session?: string;
     passwordReset?: string;
+    next?: string;
   }>();
+  const returnTo = typeof next === 'string' && next.startsWith('/request/') ? next : null;
   const sessionExpired =
     session === 'expired' ||
     (Array.isArray(session) && session.some((s) => s === 'expired'));
@@ -84,7 +86,7 @@ export default function LoginScreen() {
       await setTokens(result.accessToken, result.refreshToken);
       resetSessionRecoveryState();
       await refreshUser();
-      enterAuthenticatedApp('/(tabs)/(main)' as import('expo-router').Href);
+      enterAuthenticatedApp((returnTo ?? '/(tabs)/(main)') as import('expo-router').Href);
     } catch (e) {
       if (e instanceof PlizApiError) {
         const emailVerificationRequired =

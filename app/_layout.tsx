@@ -6,6 +6,7 @@ import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
+import { SupportChatSocketBridge } from '@/components/SupportChatSocketBridge';
 import { CurrentUserProvider } from '@/contexts/CurrentUserContext';
 import { QueryProvider } from '@/providers/QueryProvider';
 
@@ -26,6 +27,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryProvider>
         <CurrentUserProvider>
+          <SupportChatSocketBridge />
           <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
             <Stack>
               <Stack.Screen name="index" options={{ headerShown: false }} />
