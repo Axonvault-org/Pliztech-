@@ -20,7 +20,7 @@ export function SummaryCards({ total, funded, active }: SummaryCardsProps) {
       </View>
       <View style={styles.card}>
         <Text style={[styles.value, styles.valueGreen]}>{funded}</Text>
-        <Text style={styles.label}>Funded</Text>
+        <Text style={styles.label}>Completed</Text>
       </View>
       <View style={styles.card}>
         <Text style={[styles.value, styles.valueBlue]}>{active}</Text>

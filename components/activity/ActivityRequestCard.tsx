@@ -79,7 +79,9 @@ export function ActivityRequestCard({ request, onPress, onRequestPress }: Activi
         <View style={[styles.statusChip, { backgroundColor: config.bg }]}>
           <Ionicons name={config.icon} size={14} color={config.text} style={styles.statusIcon} />
           <Text style={[styles.statusText, { color: config.text }]}>
-            {status === 'pending'
+            {status === 'funded'
+              ? 'Completed'
+              : status === 'pending'
               ? 'Pending'
               : status === 'withdrawn'
                 ? 'Withdrawn early'

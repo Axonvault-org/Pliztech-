@@ -1,15 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Switch,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
     TextInput,
     View,
 } from 'react-native';
@@ -28,15 +29,27 @@ import { Text } from '@/components/Text';
 import { ProgressBar } from '@/components/ProgressBar';
 import { AmountChip } from '@/components/request/AmountChip';
 import { RequestDetailHeader } from '@/components/request/RequestDetailHeader';
+import { OwnerRequestDetail } from '@/components/request/OwnerRequestDetail';
+import { RequestOwnerActions } from '@/components/request/RequestOwnerActions';
+import { canUserShareRequest, shareRequestLink } from '@/lib/beg/request-share';
+import { SharedRequestPage } from '@/components/request/SharedRequestPage';
+import ClockIcon from '@/assets/icons/donor-request/clock.svg';
+import CommentsIcon from '@/assets/icons/donor-request/comments.svg';
+import EyeIcon from '@/assets/icons/donor-request/eye.svg';
+import DonorShareIcon from '@/assets/icons/donor-request/share.svg';
+import PhotoIcon from '@/assets/icons/owner-request/photo.svg';
+import ViewIcon from '@/assets/icons/owner-request/view.svg';
+import { RequestCommentsThread } from '@/components/request/RequestCommentsThread';
 import { RequestDonorList } from '@/components/request/RequestDonorList';
+import { ProfileAvatarRing } from '@/components/profile/ProfileAvatarRing';
 import { RequesterAvatar } from '@/components/request/RequesterAvatar';
 import { MemberProfileModal } from '@/components/profile/MemberProfileModal';
 import { ReportContentSheet, type ReportTarget } from '@/components/safety/ReportContentSheet';
-import { VerifiedByPlzBadge } from '@/components/safety/VerifiedByPlzBadge';
-import { VerificationStatusDot } from '@/components/safety/VerificationStatusDot';
+import { IdentityVerifiedBadge } from '@/components/safety/IdentityVerifiedBadge';
 import { Screen } from '@/components/Screen';
 import { REQUEST_CATEGORIES } from '@/constants/categories';
-import { begFeedItemToRequestDetail } from '@/lib/api/beg';
+import { requestReactionChoices } from '@/lib/beg/request-reactions';
+import { begFeedItemToRequestDetail, cancelOwnBeg, deleteOwnBeg } from '@/lib/api/beg';
 import {
   cancelDonationByReference,
   initializeDonation,
@@ -46,15 +59,15 @@ import {
 } from '@/lib/api/donations';
 import {
   deleteBegEvidence,
+  evidenceFileFromImageAsset,
   getBegEvidence,
   uploadBegEvidence,
   updateEvidenceSensitivity,
   type BegEvidenceItem,
-  type EvidenceUploadFile,
 } from '@/lib/api/evidence';
 import { reportBeg } from '@/lib/api/reports';
-import { getReactions, toggleReaction, type ReactionsPayload } from '@/lib/api/reactions';
-import { formatPlizApiErrorForUser } from '@/lib/api/types';
+import { toggleReaction } from '@/lib/api/reactions';
+import { formatPlizApiErrorForUser, PlizApiError } from '@/lib/api/types';
 import { getPaymentDonationCallbackUrl, getPaymentWebCallbackUrl } from '@/lib/donation/payment-callback-url';
 import {
   clearPendingDonationThankYou,
@@ -75,6 +88,7 @@ import { withUnauthorizedRecovery } from '@/lib/auth/session-expired';
 import {
   useBegDetailQuery,
   useBegDonationsQuery,
+  useBegReactionsQuery,
 } from '@/hooks/queries/useBegDetailQueries';
 import { useRequestSafetyActions } from '@/hooks/useRequestSafetyActions';
 import { buildRequestCardSafetyMenu } from '@/components/request/request-card-safety';
@@ -98,57 +112,52 @@ import {
   VAT_ON_PLATFORM_FEE_PERCENT,
 } from '@/lib/types/requests';
 
-const AMOUNT_OPTIONS = [
-  { value: 1000, label: '₦1K' },
-  { value: 2000, label: '₦2K' },
-  { value: 5000, label: '₦5K' },
-  { value: 10000, label: '₦10K' },
-];
-
-const MIN_DONATION_AMOUNT = 100;
-const MAX_DONATION_AMOUNT = 100000;
-
-/** Figma-style emoji reaction pills (counts from API when available). */
-const REACTION_PILLS: {
-  emoji: string;
-  field: 'thumbsUp' | 'hearts' | 'gifts' | 'crowns' | 'messages';
-}[] = [
-  { emoji: '👍', field: 'thumbsUp' },
-  { emoji: '❤️', field: 'hearts' },
-  { emoji: '😂', field: 'gifts' },
-  { emoji: '🥳', field: 'crowns' },
-  { emoji: '😢', field: 'messages' },
-];
+import {
+  defaultDonationSelection,
+  DONATION_AMOUNT_OPTIONS,
+  MAX_DONATION_AMOUNT,
+  MIN_DONATION_AMOUNT,
+} from '@/lib/donation/amount-options';
 
 function formatNaira(amount: number) {
   return `₦${amount.toLocaleString()}`;
 }
 
-/** Largest preset ≤ amount needed, or exact remainder in custom when below smallest chip. */
-function defaultDonationSelection(amountNeeded: number): {
-  selected: number | null;
-  custom: string;
-} {
-  if (amountNeeded < MIN_DONATION_AMOUNT) {
-    return { selected: null, custom: '' };
-  }
-
-  const fittingPreset = [...AMOUNT_OPTIONS]
-    .map((o) => o.value)
-    .filter((v) => v <= amountNeeded)
-    .sort((a, b) => b - a)[0];
-
-  if (fittingPreset != null) {
-    return { selected: fittingPreset, custom: '' };
-  }
-
-  return { selected: null, custom: String(amountNeeded) };
-}
-
 /** Wide readable column on tablet / web; full width on phones. */
 const REQUEST_DETAIL_MAX_WIDTH = 960;
 
-export default function RequestDetailScreen() {
+function RequesterIdentity({
+  name,
+  categoryIcon,
+  categoryLabel,
+  timeAgo,
+  isOwnerKycVerified,
+}: {
+  name: string;
+  categoryIcon: keyof typeof Ionicons.glyphMap;
+  categoryLabel: string;
+  timeAgo: string;
+  isOwnerKycVerified: boolean;
+}) {
+  return (
+    <View style={styles.requesterInfo}>
+      <View style={styles.nameRow}>
+        <Text style={styles.name} numberOfLines={1}>
+          {name}
+        </Text>
+        {isOwnerKycVerified ? <IdentityVerifiedBadge /> : null}
+      </View>
+      <View style={styles.metaRow}>
+        <Ionicons name={categoryIcon} size={16} color="#64748B" />
+        <Text style={styles.meta} numberOfLines={1}>
+          {categoryLabel} · {timeAgo}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function RequestDetailScreen() {
   const queryClient = useQueryClient();
   const { user, signOut } = useCurrentUser();
   const {
@@ -172,18 +181,31 @@ export default function RequestDetailScreen() {
   const scrollRef = useRef<ScrollView>(null);
   const pageContentRef = useRef<View>(null);
   const donationAnchorRef = useRef<View>(null);
+  const commentsAnchorRef = useRef<View>(null);
   const pendingDonateScroll = useRef(false);
+  const [donorCommentCount, setDonorCommentCount] = useState(0);
 
   const begDetailQuery = useBegDetailQuery(id);
+  const refetchBegDetail = begDetailQuery.refetch;
+  useFocusEffect(
+    useCallback(() => {
+      if (!id) return;
+      void refetchBegDetail();
+    }, [id, refetchBegDetail])
+  );
   const request = useMemo(
     () =>
       begDetailQuery.data ? begFeedItemToRequestDetail(begDetailQuery.data) : null,
     [begDetailQuery.data]
   );
   const loading = begDetailQuery.isLoading && !begDetailQuery.data;
+  const requestUnavailable =
+    begDetailQuery.error instanceof PlizApiError && begDetailQuery.error.status === 410;
   const error =
     begDetailQuery.isError && !begDetailQuery.data
-      ? formatPlizApiErrorForUser(begDetailQuery.error)
+      ? requestUnavailable
+        ? 'This request is no longer available.'
+        : formatPlizApiErrorForUser(begDetailQuery.error)
       : null;
 
   const isOwnerViewer = Boolean(
@@ -193,8 +215,8 @@ export default function RequestDetailScreen() {
   const begDonations = begDonationsQuery.data?.donations ?? [];
   const donorTotal = begDonationsQuery.data?.pagination.total ?? 0;
   const donorsLoading = begDonationsQuery.isLoading;
-
-  const [reactions, setReactions] = useState<ReactionsPayload | null>(null);
+  const reactionsQuery = useBegReactionsQuery(id, signOut);
+  const reactions = reactionsQuery.data ?? null;
   const [reactionBusy, setReactionBusy] = useState<string | null>(null);
   const [profileModalUserId, setProfileModalUserId] = useState<string | null>(null);
   const [ownerWithdrawal, setOwnerWithdrawal] = useState<WithdrawalApiItem | null>(null);
@@ -213,6 +235,19 @@ export default function RequestDetailScreen() {
       queryClient.invalidateQueries({ queryKey: ['donations', 'beg', id] }),
     ]);
   }, [id, queryClient]);
+
+  const scrollToComments = useCallback(() => {
+    const pageNode = pageContentRef.current;
+    const anchorNode = commentsAnchorRef.current;
+    if (!pageNode || !anchorNode) return;
+    anchorNode.measureLayout(
+      pageNode,
+      (_x, y) => {
+        scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+      },
+      () => {}
+    );
+  }, []);
 
   const scrollToDonationSection = useCallback(() => {
     const pageNode = pageContentRef.current;
@@ -238,22 +273,6 @@ export default function RequestDetailScreen() {
       pendingDonateScroll.current = true;
     }
   }, [donateIntent, loading, request, user?.id]);
-
-  const loadReactions = useCallback(async () => {
-    if (!id) return;
-    try {
-      const data = await withUnauthorizedRecovery(signOut, (token) =>
-        getReactions(token, 'beg', id)
-      );
-      setReactions(data);
-    } catch {
-      setReactions(null);
-    }
-  }, [id, signOut]);
-
-  useEffect(() => {
-    void loadReactions();
-  }, [loadReactions]);
 
   useEffect(() => {
     if (!isOwnerViewer) {
@@ -318,15 +337,11 @@ export default function RequestDetailScreen() {
       mediaTypes: ['images'],
       allowsEditing: false,
       quality: 0.85,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     });
     if (result.canceled || !result.assets[0]) return;
-    const asset = result.assets[0];
-    const file: EvidenceUploadFile = {
-      uri: asset.uri,
-      name: asset.fileName || `beg-evidence-${Date.now()}.jpg`,
-      type: asset.mimeType || 'image/jpeg',
-      file: asset.file,
-    };
+    const file = evidenceFileFromImageAsset(result.assets[0]);
     setEvidenceUploading(true);
     try {
       const token = await getAccessToken();
@@ -450,7 +465,7 @@ export default function RequestDetailScreen() {
       typeof params.restoreAmount === 'string' ? params.restoreAmount : ''
     );
     if (Number.isFinite(restoredAmount) && restoredAmount >= MIN_DONATION_AMOUNT) {
-      const preset = AMOUNT_OPTIONS.find((option) => option.value === restoredAmount);
+      const preset = DONATION_AMOUNT_OPTIONS.find((option) => option.value === restoredAmount);
       setSelectedAmount(preset?.value ?? null);
       setCustomAmount(preset ? '' : String(restoredAmount));
       setShowName(anonymousModeEnabled ? false : params.restoreShowName !== 'false');
@@ -702,7 +717,7 @@ export default function RequestDetailScreen() {
 
   if (!id) {
     return (
-      <Screen backgroundColor="#FFFFFF">
+      <Screen backgroundColor="#F8F9FB">
         <View style={styles.pageContent}>
           <RequestDetailHeader />
           <View style={styles.centered}>
@@ -715,7 +730,7 @@ export default function RequestDetailScreen() {
 
   if (loading && !request) {
     return (
-      <Screen backgroundColor="#FFFFFF">
+      <Screen backgroundColor="#F8F9FB">
         <View style={styles.pageContent}>
           <RequestDetailHeader />
           <View style={styles.centered}>
@@ -729,19 +744,21 @@ export default function RequestDetailScreen() {
 
   if (error && !request) {
     return (
-      <Screen backgroundColor="#FFFFFF">
+      <Screen backgroundColor="#F8F9FB">
         <View style={styles.pageContent}>
           <RequestDetailHeader />
           <View style={styles.centered}>
             <Text style={styles.errorText}>{error}</Text>
-            <Pressable
-              style={styles.retryButton}
-              onPress={() => void loadRequest()}
-              accessibilityRole="button"
-              accessibilityLabel="Retry loading request"
-            >
-              <Text style={styles.retryLabel}>Try again</Text>
-            </Pressable>
+            {requestUnavailable ? null : (
+              <Pressable
+                style={styles.retryButton}
+                onPress={() => void loadRequest()}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading request"
+              >
+                <Text style={styles.retryLabel}>Try again</Text>
+              </Pressable>
+            )}
           </View>
         </View>
       </Screen>
@@ -750,7 +767,7 @@ export default function RequestDetailScreen() {
 
   if (!request) {
     return (
-      <Screen backgroundColor="#FFFFFF">
+      <Screen backgroundColor="#F8F9FB">
         <View style={styles.pageContent}>
           <RequestDetailHeader />
           <View style={styles.centered}>
@@ -767,18 +784,12 @@ export default function RequestDetailScreen() {
     avatarColor,
     avatarUrl,
     categoryLabel,
-    badge,
     fullDescription,
     timeAgo,
     timeRemaining,
     raised,
     goal,
     percent,
-    thumbsUp,
-    hearts,
-    gifts,
-    crowns,
-    messages,
     ownerUserId,
     isAnonymous,
     approved,
@@ -787,6 +798,7 @@ export default function RequestDetailScreen() {
     viewerDonation,
     begStatus,
     isWithdrawn,
+    allowReshare,
   } = request;
 
   const isOwner =
@@ -794,7 +806,6 @@ export default function RequestDetailScreen() {
   const canViewEvidence = Boolean(ownerUserId);
 
   const isAwaitingApproval = isOwner && approved === false;
-  const isVerifiedRequest = Boolean(approved && !isAwaitingApproval);
   const isOwnerKycVerified = Boolean(ownerKycVerified);
   const ownerModerationStatus = isOwner
     ? moderationStatusFromBeg({ approved, begStatus, isOwner: true })
@@ -867,17 +878,96 @@ export default function RequestDetailScreen() {
   const vatOnPlatformFee = getVatOnPlatformFee(goal);
   const requesterReceives = getRequestReceives(goal);
 
-  const reactionCounts: Record<string, number> = {
-    thumbsUp,
-    hearts,
-    gifts,
-    crowns,
-    messages,
-  };
-
   const apiReactionCounts = new Map(
     (reactions?.reactions ?? []).map((reaction) => [reaction.emoji, reaction.count])
   );
+
+  const shareRequest = () => {
+    if (!id) return;
+    void shareRequestLink(request.title?.trim() || fullDescription || 'Request', id);
+  };
+
+  const runOwnerBegAction = (
+    kind: 'cancel' | 'delete',
+    action: (token: string, begId: string) => Promise<string>
+  ) => {
+    void (async () => {
+      try {
+        const message = await withUnauthorizedRecovery(signOut, (token) => action(token, id));
+        Alert.alert(kind === 'delete' ? 'Request deleted' : 'Request cancelled', message, [
+          {
+            text: 'OK',
+            onPress: () => {
+              void queryClient.invalidateQueries({ queryKey: ['begs'] });
+              if (kind === 'delete') router.back();
+              else void queryClient.invalidateQueries({ queryKey: queryKeys.begDetail(id) });
+            },
+          },
+        ]);
+      } catch (error) {
+        Alert.alert(
+          kind === 'delete' ? 'Could not delete' : 'Could not cancel',
+          formatPlizApiErrorForUser(error)
+        );
+      }
+    })();
+  };
+
+  const onOwnerMenu = () => {
+    Alert.alert('Request options', undefined, [
+      ...(approved === false && begStatus === 'active'
+        ? [
+            {
+              text: 'Edit request',
+              onPress: () =>
+                router.push({
+                  pathname: '/(tabs)/(main)/create',
+                  params: { editId: id },
+                }),
+            },
+          ]
+        : []),
+      {
+        text: 'Delete request',
+        style: 'destructive',
+        onPress: () =>
+          Alert.alert(
+            'Delete this request?',
+            'It will disappear for everyone. Donations already made are held for review and are not paid out to you.',
+            [
+              { text: 'Keep request', style: 'cancel' },
+              {
+                text: 'Delete request',
+                style: 'destructive',
+                onPress: () => runOwnerBegAction('delete', deleteOwnBeg),
+              },
+            ]
+          ),
+      },
+      { text: 'Close', style: 'cancel' },
+    ]);
+  };
+
+  const onOwnerCancel = () => {
+    Alert.alert(
+      'Cancel this request?',
+      'It will leave the approval queue and will no longer accept donations. This cannot be undone.',
+      [
+        { text: 'Keep request', style: 'cancel' },
+        {
+          text: 'Cancel request',
+          style: 'destructive',
+          onPress: () => runOwnerBegAction('cancel', cancelOwnBeg),
+        },
+      ]
+    );
+  };
+  const viewerCanShare = canUserShareRequest({
+    isOwner,
+    approved: approved === true,
+    status: begStatus,
+    allowReshare: allowReshare !== false,
+  });
 
   const onToggleReaction = async (emoji: string) => {
     if (!id || reactionBusy) return;
@@ -886,7 +976,7 @@ export default function RequestDetailScreen() {
       const data = await withUnauthorizedRecovery(signOut, (token) =>
         toggleReaction(token, 'beg', id, emoji)
       );
-      setReactions(data);
+      queryClient.setQueryData(queryKeys.begReactions(id), data);
     } catch (e) {
       Alert.alert('Could not react', formatPlizApiErrorForUser(e));
     } finally {
@@ -894,18 +984,20 @@ export default function RequestDetailScreen() {
     }
   };
 
-  /** Figma: clock badge shows posted time (“8h ago”), withdrawn early, or ended. */
+  /** Clock badge shows posted time, or the closed state of the request. */
   const fundingPostedBadge =
-    isWithdrawn && begStatus !== 'funded'
-      ? 'Withdrawn early'
-      : timeRemaining === 'Expired'
-        ? 'Ended'
-        : timeAgo;
+    begStatus === 'funded'
+      ? 'Completed'
+      : isWithdrawn
+        ? 'Withdrawn early'
+        : timeRemaining === 'Expired'
+          ? 'Ended'
+          : timeAgo;
   const fundingBadgeMuted =
-    isWithdrawn && begStatus !== 'funded' ? true : timeRemaining === 'Expired';
+    begStatus === 'funded' || isWithdrawn || timeRemaining === 'Expired';
 
   return (
-    <Screen backgroundColor="#FFFFFF">
+    <Screen backgroundColor="#F8F9FB">
       <MemberProfileModal
         visible={profileModalUserId != null}
         userId={profileModalUserId}
@@ -919,74 +1011,107 @@ export default function RequestDetailScreen() {
         nestedScrollEnabled
       >
         <View ref={pageContentRef} style={styles.pageContent}>
-          <RequestDetailHeader safetyMenu={detailSafetyMenu} />
+          <RequestDetailHeader
+            safetyMenu={detailSafetyMenu}
+            onOwnerMenu={isOwner ? onOwnerMenu : undefined}
+          />
 
-          <View style={styles.requesterRow}>
-            <RequesterAvatar
-              size={48}
-              initial={initial}
-              avatarColor={avatarColor}
-              avatarUrl={avatarUrl}
-              maskAvatar={isAnonymous}
-              previewLabel={name}
+          {isOwner ? (
+            <OwnerRequestDetail
+              request={request}
+              categoryIcon={categoryIcon}
+              currentUserId={user?.id}
+              reactions={reactions}
+              reactionBusy={reactionBusy}
+              onToggleReaction={(emoji) => void onToggleReaction(emoji)}
+              onShare={shareRequest}
+              canShare={viewerCanShare}
+              canEdit={approved === false && begStatus === 'active'}
+              canCancel={begStatus === 'active' && raised === 0}
+              canToggleReshare={
+                begStatus !== 'cancelled' && begStatus !== 'rejected' && begStatus !== 'deleted'
+              }
+              onEdit={() =>
+                router.push({
+                  pathname: '/(tabs)/(main)/create',
+                  params: { editId: id },
+                })
+              }
+              onCancel={onOwnerCancel}
+              onReshareChanged={(enabled) => {
+                queryClient.setQueryData(queryKeys.begDetail(id), (current) =>
+                  current ? { ...current, allowReshare: enabled } : current
+                );
+                void queryClient.invalidateQueries({ queryKey: ['begs'] });
+              }}
+              canWithdraw={ownerCanWithdraw}
+              onWithdraw={onOwnerWithdrawPress}
+              moderationMessage={ownerModerationMessage}
+              moderationTone={
+                ownerModerationStatus === 'pending' ||
+                ownerModerationStatus === 'rejected' ||
+                ownerModerationStatus === 'flagged'
+                  ? ownerModerationStatus
+                  : null
+              }
+              evidence={evidence}
+              evidenceLoading={evidenceLoading}
+              evidenceUploading={evidenceUploading}
+              onAddEvidence={() => void onAddEvidence()}
+              onViewEvidence={(index) => {
+                setSelectedEvidenceIndex(index);
+                setEvidenceViewerOpen(true);
+              }}
+              onDeleteEvidence={onDeleteEvidence}
+              onToggleEvidenceSensitivity={onToggleEvidenceSensitivity}
+              donations={begDonations}
+              donorTotal={donorTotal}
+              donorsLoading={donorsLoading}
             />
-            {canViewRequesterProfile || (isOwner && !isAnonymous) ? (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.requesterTapArea,
-                  pressed && styles.requesterRowPressed,
-                ]}
-                onPress={onViewRequesterProfile}
-                accessibilityRole="button"
-                accessibilityLabel={`View ${name}'s profile`}
-              >
-                <View style={styles.requesterInfo}>
-                  <View style={styles.nameRow}>
-                    <Text style={[styles.name, styles.nameLink]} numberOfLines={1}>
-                      {name}
-                    </Text>
-                    <VerificationStatusDot verified={isOwnerKycVerified} />
-                    {isVerifiedRequest ? (
-                      <VerifiedByPlzBadge compact />
-                    ) : badge ? (
-                      <View style={styles.badge}>
-                        <Text style={styles.badgeText}>{badge}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <View style={styles.metaRow}>
-                    <Ionicons name={categoryIcon} size={15} color="#6B7280" style={styles.metaIcon} />
-                    <Text style={styles.meta} numberOfLines={1}>
-                      {categoryLabel} · {timeAgo}
-                    </Text>
-                  </View>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
-              </Pressable>
-            ) : (
-              <View style={styles.requesterInfo}>
-                <View style={styles.nameRow}>
-                  <Text style={styles.name} numberOfLines={1}>
-                    {name}
-                  </Text>
-                  <VerificationStatusDot verified={isOwnerKycVerified} />
-                  {isVerifiedRequest ? (
-                    <VerifiedByPlzBadge compact />
-                  ) : badge ? (
-                    <View style={styles.badge}>
-                      <Text style={styles.badgeText}>{badge}</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <View style={styles.metaRow}>
-                  <Ionicons name={categoryIcon} size={15} color="#6B7280" style={styles.metaIcon} />
-                  <Text style={styles.meta} numberOfLines={1}>
-                    {categoryLabel} · {timeAgo}
-                  </Text>
-                </View>
-              </View>
-            )}
+          ) : (
+          <>
+          <View style={styles.requesterRow}>
+              <ProfileAvatarRing imageSize={38} gapColor="#F8F9FB">
+                <RequesterAvatar
+                  size={38}
+                  initial={initial}
+                  avatarColor={avatarColor}
+                  avatarUrl={avatarUrl}
+                  maskAvatar={isAnonymous}
+                  previewLabel={name}
+                />
+              </ProfileAvatarRing>
+              {canViewRequesterProfile || (isOwner && !isAnonymous) ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.requesterTapArea,
+                    pressed && styles.requesterRowPressed,
+                  ]}
+                  onPress={onViewRequesterProfile}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View ${name}'s profile`}
+                >
+                  <RequesterIdentity
+                    name={name}
+                    categoryIcon={categoryIcon}
+                    categoryLabel={categoryLabel}
+                    timeAgo={timeAgo}
+                    isOwnerKycVerified={isOwnerKycVerified}
+                  />
+                </Pressable>
+              ) : (
+                <RequesterIdentity
+                  name={name}
+                  categoryIcon={categoryIcon}
+                  categoryLabel={categoryLabel}
+                  timeAgo={timeAgo}
+                  isOwnerKycVerified={isOwnerKycVerified}
+                />
+              )}
           </View>
+
+          {request.title ? <Text style={styles.requestTitle}>{request.title}</Text> : null}
+          {fullDescription ? <Text style={styles.description}>{fullDescription}</Text> : null}
 
           {ownerModerationStatus && ownerModerationMessage ? (
             <View
@@ -1029,28 +1154,78 @@ export default function RequestDetailScreen() {
             </View>
           ) : null}
 
-          <Text style={styles.description}>{fullDescription}</Text>
+          {isOwner ? (
+            <RequestOwnerActions
+              begId={id}
+              canEdit={approved === false && begStatus === 'active'}
+              canCancel={begStatus === 'active' && raised === 0}
+              allowReshare={allowReshare !== false}
+              canToggleReshare={
+                begStatus !== 'cancelled' && begStatus !== 'rejected' && begStatus !== 'deleted'
+              }
+              onChanged={() => {
+                void queryClient.invalidateQueries({ queryKey: ['begs'] });
+              }}
+              onDeleted={() => {
+                void queryClient.invalidateQueries({ queryKey: ['begs'] });
+                router.back();
+              }}
+              onReshareChanged={(enabled) => {
+                queryClient.setQueryData(queryKeys.begDetail(id), (current) =>
+                  current ? { ...current, allowReshare: enabled } : current
+                );
+                void queryClient.invalidateQueries({ queryKey: ['begs'] });
+              }}
+            />
+          ) : null}
 
           <View style={styles.reactionsRow}>
-            {REACTION_PILLS.map(({ emoji, field }) => (
+            {requestReactionChoices(reactions?.userReaction).map(({ emoji, label }) => {
+              const selected = reactions?.userReaction === emoji;
+              return (
+                <Pressable
+                  key={emoji}
+                  style={[
+                    styles.reactionPill,
+                    selected && styles.reactionPillSelected,
+                    reactionBusy === emoji && styles.reactionPillBusy,
+                  ]}
+                  onPress={() => void onToggleReaction(emoji)}
+                  disabled={Boolean(reactionBusy)}
+                  accessibilityRole="button"
+                  accessibilityLabel={selected ? `Remove ${label} reaction` : `${label} reaction`}
+                  accessibilityState={{ selected }}
+                >
+                  <Text style={styles.reactionEmoji}>{emoji}</Text>
+                  <Text style={[styles.reactionCount, selected && styles.reactionCountSelected]}>
+                    {apiReactionCounts.get(emoji) ?? 0}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.actionPills}>
+            <Pressable
+              style={styles.sharePill}
+              onPress={scrollToComments}
+              accessibilityRole="button"
+              accessibilityLabel={`${donorCommentCount} comments`}
+            >
+              <CommentsIcon />
+              <Text style={styles.sharePillText}>{donorCommentCount} Comments</Text>
+            </Pressable>
+            {viewerCanShare ? (
               <Pressable
-                key={field}
-                style={[
-                  styles.reactionPill,
-                  reactions?.userReaction === emoji && styles.reactionPillSelected,
-                  reactionBusy === emoji && styles.reactionPillBusy,
-                ]}
-                onPress={() => void onToggleReaction(emoji)}
-                disabled={Boolean(reactionBusy)}
+                style={styles.sharePill}
+                onPress={shareRequest}
                 accessibilityRole="button"
-                accessibilityState={{ selected: reactions?.userReaction === emoji }}
+                accessibilityLabel="Share this request"
               >
-                <Text style={styles.reactionEmoji}>{emoji}</Text>
-                <Text style={styles.reactionCount}>
-                  {apiReactionCounts.get(emoji) ?? reactionCounts[field] ?? 0}
-                </Text>
+                <DonorShareIcon />
+                <Text style={styles.sharePillText}>Share</Text>
               </Pressable>
-            ))}
+            ) : null}
           </View>
 
           <View style={styles.fundingCard}>
@@ -1070,21 +1245,15 @@ export default function RequestDetailScreen() {
                   isWithdrawn && begStatus !== 'funded' && styles.timeBadgeWithdrawn,
                 ]}
               >
-                <Ionicons
-                  name={
-                    isWithdrawn && begStatus !== 'funded'
-                      ? 'wallet-outline'
-                      : 'time-outline'
-                  }
-                  size={14}
-                  color={
-                    isWithdrawn && begStatus !== 'funded'
-                      ? '#4338CA'
-                      : fundingBadgeMuted
-                        ? '#6B7280'
-                        : '#2E8BEA'
-                  }
-                />
+                {begStatus === 'funded' ? (
+                  <Ionicons name="checkmark-circle" size={14} color="#6B7280" />
+                ) : isWithdrawn ? (
+                  <Ionicons name="wallet-outline" size={14} color="#4338CA" />
+                ) : fundingBadgeMuted ? (
+                  <Ionicons name="time-outline" size={14} color="#6B7280" />
+                ) : (
+                  <ClockIcon />
+                )}
                 <Text
                   style={[
                     styles.timeBadgeText,
@@ -1098,7 +1267,7 @@ export default function RequestDetailScreen() {
             </View>
 
             <View style={styles.progressWrap}>
-              <ProgressBar percent={percent} height={8} trackColor="#EEEEEE" fillColor="#2E8BEA" />
+              <ProgressBar percent={percent} height={9} trackColor="#EBEDF0" fillColor="#2B8AEB" />
             </View>
 
             {isOwner ? (
@@ -1162,6 +1331,14 @@ export default function RequestDetailScreen() {
               ) : (
                 evidence.map((item, index) => (
                   <View key={item.id} style={styles.evidenceRow}>
+                    <LinearGradient
+                      colors={['#CFE3FB', '#9DB8D8']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.evidenceIcon}
+                    >
+                      <PhotoIcon />
+                    </LinearGradient>
                     <View style={styles.evidenceRowCopy}>
                       <Text style={styles.evidenceFileName} numberOfLines={1}>
                         {item.fileName}
@@ -1176,7 +1353,7 @@ export default function RequestDetailScreen() {
                           <Switch
                             value={Boolean(item.isSensitive)}
                             onValueChange={(next) => onToggleEvidenceSensitivity(item, next)}
-                            trackColor={{ false: '#E5E7EB', true: '#2E8BEA' }}
+                            trackColor={{ false: '#E5E7EB', true: '#2B8AEB' }}
                             thumbColor="#FFFFFF"
                           />
                         </View>
@@ -1192,7 +1369,7 @@ export default function RequestDetailScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={`View evidence ${index + 1}`}
                       >
-                        <Ionicons name="open-outline" size={18} color="#2E8BEA" />
+                        <ViewIcon />
                         <Text style={styles.evidenceViewText}>View</Text>
                       </Pressable>
                     ) : null}
@@ -1312,7 +1489,7 @@ export default function RequestDetailScreen() {
               />
               <Text style={styles.sectionTitle}>Choose Amount</Text>
               <View style={styles.amountGrid}>
-                {AMOUNT_OPTIONS.map((opt) => (
+                {DONATION_AMOUNT_OPTIONS.map((opt) => (
                   <View key={opt.value} style={styles.amountGridCell}>
                     <AmountChip
                       label={opt.label}
@@ -1334,7 +1511,7 @@ export default function RequestDetailScreen() {
                   visibleDonationError && styles.customAmountFieldError,
                 ]}
                 placeholder="Custom Amount"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor="#94A3B8"
                 keyboardType="number-pad"
                 value={customAmountDisplay}
                 onChangeText={(t) => {
@@ -1355,11 +1532,7 @@ export default function RequestDetailScreen() {
               <View style={styles.privacyCard}>
                 <View style={[styles.toggleRow, anonymousModeEnabled && styles.toggleRowLocked]}>
                   <View style={styles.toggleLeft}>
-                    <Ionicons
-                      name={anonymousModeEnabled ? 'eye-off-outline' : 'eye-outline'}
-                      size={22}
-                      color={anonymousModeEnabled ? '#9CA3AF' : '#1F2937'}
-                    />
+                    <EyeIcon />
                     <View style={styles.toggleTextWrap}>
                       <Text style={[styles.toggleTitle, anonymousModeEnabled && styles.toggleTitleLocked]}>
                         Show my name
@@ -1375,7 +1548,7 @@ export default function RequestDetailScreen() {
                     value={anonymousModeEnabled ? false : showName}
                     onValueChange={anonymousModeEnabled ? undefined : setShowName}
                     disabled={anonymousModeEnabled}
-                    trackColor={{ false: '#E5E7EB', true: '#2E8BEA' }}
+                    trackColor={{ false: '#E5E7EB', true: '#2B8AEB' }}
                     thumbColor="#FFFFFF"
                     ios_backgroundColor="#E5E7EB"
                   />
@@ -1410,6 +1583,18 @@ export default function RequestDetailScreen() {
             </>
               ) : null}
             </>
+          )}
+          <View ref={commentsAnchorRef} collapsable={false}>
+            <RequestCommentsThread
+              begId={id}
+              canCompose={Boolean(user) && approved === true}
+              promptSignIn={!user}
+              currentUserId={user?.id}
+              appearance="donor"
+              onCountChange={setDonorCommentCount}
+            />
+          </View>
+          </>
           )}
         </View>
       </ScrollView>
@@ -1498,7 +1683,8 @@ const styles = StyleSheet.create({
   requesterRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
+    marginTop: 8,
+    marginBottom: 10,
     gap: 12,
   },
   requesterRowPressable: {
@@ -1527,87 +1713,114 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 6,
+    gap: 6,
+    marginBottom: 5,
     minWidth: 0,
   },
   name: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
-    color: '#1F2937',
+    color: '#0F172A',
     flexShrink: 1,
-  },
-  nameLink: {
-    color: '#2E8BEA',
-  },
-  badge: {
-    backgroundColor: '#DBEAFE',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  badgeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#2E8BEA',
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  metaIcon: {
-    marginRight: 6,
+    gap: 6,
   },
   meta: {
     fontSize: 13,
-    color: '#6B7280',
+    fontWeight: '500',
+    color: '#64748B',
     flex: 1,
   },
+  requestTitle: {
+    fontSize: 21,
+    lineHeight: 27,
+    fontWeight: '700',
+    color: '#0F172A',
+    letterSpacing: -0.3,
+    marginBottom: 8,
+  },
   description: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: '#1F2937',
-    marginBottom: 16,
+    fontSize: 14.5,
+    lineHeight: 22.5,
+    color: '#1E293B',
+    marginBottom: 10,
   },
   reactionsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 20,
+    gap: 5,
+    marginBottom: 8,
   },
   reactionPill: {
+    flex: 1,
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F3F4F6',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: '#F1F3F6',
     borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   reactionPillSelected: {
-    backgroundColor: '#E0F2FE',
-    borderWidth: 1,
-    borderColor: '#2E8BEA',
+    backgroundColor: '#EAF3FE',
+    borderColor: '#2B8AEB',
   },
   reactionPillBusy: {
     opacity: 0.6,
   },
   reactionEmoji: {
     fontSize: 16,
-    marginRight: 6,
+    lineHeight: 20,
   },
   reactionCount: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
-    color: '#1F2937',
+    color: '#0F172A',
+  },
+  reactionCountSelected: {
+    color: '#2B8AEB',
+  },
+  actionPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  sharePill: {
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 15,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E5E8EE',
+    backgroundColor: '#FFFFFF',
+  },
+  sharePillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1E293B',
   },
   fundingCard: {
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderRadius: 16,
-    padding: 16,
+    borderColor: '#E5E8EE',
+    borderRadius: 22,
+    paddingHorizontal: 17,
+    paddingTop: 18,
+    paddingBottom: 16,
     backgroundColor: '#FFFFFF',
-    marginBottom: 24,
+    marginBottom: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 5,
+    elevation: 2,
   },
   fundingCardTop: {
     flexDirection: 'row',
@@ -1622,21 +1835,23 @@ const styles = StyleSheet.create({
   fundingAmount: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#1F2937',
+    color: '#0F172A',
+    letterSpacing: -0.3,
     marginBottom: 4,
   },
   stillNeeded: {
     fontSize: 14,
-    color: '#6B7280',
+    fontWeight: '600',
+    color: '#64748B',
   },
   timeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EFF6FF',
+    gap: 5,
+    height: 32,
+    backgroundColor: '#EAF3FE',
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
+    borderRadius: 999,
   },
   timeBadgeMuted: {
     backgroundColor: '#F3F4F6',
@@ -1645,9 +1860,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#E0E7FF',
   },
   timeBadgeText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    color: '#2E8BEA',
+    color: '#2B8AEB',
   },
   timeBadgeTextMuted: {
     color: '#6B7280',
@@ -1706,34 +1921,32 @@ const styles = StyleSheet.create({
     color: '#2E8BEA',
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 16.5,
     fontWeight: '700',
-    color: '#1F2937',
-    marginBottom: 12,
+    color: '#0F172A',
+    marginTop: 14,
+    marginBottom: 10,
   },
   amountGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 10,
   },
   amountGridCell: {
-    width: '20%',
-    marginBottom: 10,
+    flex: 1,
   },
   /** Full-width control styled like Figma “Custom Amount” chip. */
   customAmountField: {
     width: '100%',
-    minHeight: 48,
-    marginBottom: 8,
+    height: 50,
+    marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderRadius: 12,
+    borderColor: '#E5E8EE',
+    borderRadius: 16,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#1F2937',
+    fontSize: 15,
+    fontWeight: '500',
+    color: '#0F172A',
     backgroundColor: '#FFFFFF',
     textAlign: 'center',
   },
@@ -1749,11 +1962,18 @@ const styles = StyleSheet.create({
   },
   privacyCard: {
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderRadius: 16,
-    padding: 16,
+    borderColor: '#E5E8EE',
+    borderRadius: 22,
+    paddingHorizontal: 17,
+    paddingVertical: 16,
     backgroundColor: '#FFFFFF',
-    marginBottom: 24,
+    marginTop: 4,
+    marginBottom: 14,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 5,
+    elevation: 2,
   },
   toggleRow: {
     flexDirection: 'row',
@@ -1774,32 +1994,40 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   toggleTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#1F2937',
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
   },
   toggleTitleLocked: {
     color: '#6B7280',
   },
   toggleSubtitle: {
-    fontSize: 13,
-    color: '#6B7280',
-    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16.8,
+    color: '#64748B',
+    marginTop: 1,
   },
   ctaSubtext: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '500',
-    color: '#2E8BEA',
+    color: '#2B8AEB',
     textAlign: 'center',
-    marginTop: 12,
+    marginTop: 8,
   },
   evidencePanel: {
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 16,
+    borderColor: '#E5E8EE',
+    borderRadius: 22,
+    paddingHorizontal: 17,
+    paddingTop: 16,
+    paddingBottom: 8,
+    marginBottom: 10,
     backgroundColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 5,
+    elevation: 2,
   },
   evidenceHeader: {
     flexDirection: 'row',
@@ -1812,14 +2040,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   evidenceTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '700',
-    color: '#1F2937',
+    color: '#0F172A',
   },
   evidenceSubtitle: {
-    marginTop: 2,
-    fontSize: 12,
-    color: '#6B7280',
+    marginTop: 3,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#64748B',
   },
   evidenceAddButton: {
     height: 38,
@@ -1844,23 +2073,32 @@ const styles = StyleSheet.create({
   evidenceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 10,
+    gap: 10,
+    paddingTop: 13,
+    paddingBottom: 12,
     borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
+    borderTopColor: '#E5E8EE',
+  },
+  evidenceIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   evidenceRowCopy: {
     flex: 1,
     minWidth: 0,
   },
   evidenceFileName: {
-    color: '#1F2937',
-    fontWeight: '700',
-    fontSize: 13,
+    color: '#0F172A',
+    fontWeight: '600',
+    fontSize: 14,
   },
   evidenceMeta: {
-    color: '#6B7280',
+    color: '#64748B',
     fontSize: 12,
+    fontWeight: '500',
     marginTop: 2,
   },
   evidenceSensitiveRow: {
@@ -1882,21 +2120,21 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB',
   },
   evidenceViewButton: {
-    minHeight: 34,
-    borderRadius: 10,
-    paddingHorizontal: 10,
+    height: 38,
+    borderRadius: 999,
+    paddingHorizontal: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    backgroundColor: '#EFF6FF',
+    gap: 6,
+    backgroundColor: '#EAF3FE',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
+    borderColor: '#CFE3FB',
   },
   evidenceViewText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#2E8BEA',
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#2B8AEB',
   },
   paymentProgressText: {
     fontSize: 13,
@@ -2040,3 +2278,23 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 });
+
+export default function RequestRoute() {
+  const { user, isLoading } = useCurrentUser();
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const requestId = typeof params.id === 'string' ? params.id : params.id?.[0];
+
+  if (isLoading && !user) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F8F9FB' }}>
+        <ActivityIndicator size="large" color="#2E8BEA" />
+      </View>
+    );
+  }
+
+  if (!user) {
+    return <SharedRequestPage requestId={requestId} />;
+  }
+
+  return <RequestDetailScreen />;
+}

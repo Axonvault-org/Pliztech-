@@ -7,6 +7,7 @@ import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import {
   cancelDonationByReference,
+  recordGuestMarketingConsent,
   verifyDonationByReference,
   waitForDonationVerification,
   type VerifyDonationApiResult,
@@ -30,7 +31,7 @@ import { useInvalidateAppQueries } from '@/hooks/queries/useInvalidateAppQueries
 import { useCurrentUser } from '@/contexts/CurrentUserContext';
 import { withUnauthorizedRecovery } from '@/lib/auth/session-expired';
 
-type Phase = 'checkout' | 'loading' | 'success' | 'cancelled' | 'error';
+type Phase = 'checkout' | 'loading' | 'consent' | 'success' | 'cancelled' | 'error';
 
 function firstQuery(value: string | string[] | undefined): string {
   if (typeof value === 'string') return value.trim();
@@ -92,12 +93,23 @@ export default function PaymentCallbackScreen() {
     showRecipientName?: boolean;
     canRetry: boolean;
   } | null>(null);
+  const [consentBusy, setConsentBusy] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
+  const pendingSuccessRef = useRef<{
+    message: string;
+    thanks: {
+      amount: number;
+      recipientName: string;
+      showRecipientName: boolean;
+      donationId?: string;
+    } | null;
+  } | null>(null);
 
   const verifyHandledRef = useRef(false);
   const cancellationHandledRef = useRef(false);
   const checkoutFlowRef = useRef<Promise<void> | null>(null);
   const invalidateAppQueries = useInvalidateAppQueries();
-  const { signOut } = useCurrentUser();
+  const { user, signOut } = useCurrentUser();
 
   const applyVerifyResult = useCallback(async (result: VerifyDonationApiResult) => {
     if (verifyHandledRef.current) return;
@@ -110,30 +122,61 @@ export default function PaymentCallbackScreen() {
       const verifiedBegId = result.data?.begId ?? null;
       setBegId(verifiedBegId);
       const pending = await consumePendingDonationThankYouIfBegMatches(verifiedBegId);
-      if (pending) {
-        setThankYouSheet({
-          amount: pending.amount,
-          recipientName: pending.recipientName,
-          showRecipientName: pending.showRecipientName,
-          donationId: pending.donationId,
-        });
-      } else if (typeof result.data?.amount === 'number') {
-        setThankYouSheet({
-          amount: result.data.amount,
-          recipientName: 'the recipient',
-          showRecipientName: true,
-        });
+      const successMessage = result.data?.guest_consent_pending
+        ? 'Thank you! Your donation was recorded. A receipt is on its way to your email.'
+        : result.message || 'Thank you! Your donation was recorded.';
+      const thanks = pending
+        ? {
+            amount: pending.amount,
+            recipientName: pending.recipientName,
+            showRecipientName: pending.showRecipientName,
+            donationId: pending.donationId,
+          }
+        : typeof result.data?.amount === 'number'
+          ? {
+              amount: result.data.amount,
+              recipientName: 'the recipient',
+              showRecipientName: false,
+            }
+          : null;
+      if (result.data?.guest_consent_pending) {
+        pendingSuccessRef.current = { message: successMessage, thanks };
+        setPhase('consent');
+        setMessage('Your payment is confirmed.');
+        return;
       }
+      if (thanks) setThankYouSheet(thanks);
       setPhase('success');
-      setMessage(result.message || 'Thank you! Your donation was recorded.');
+      setMessage(successMessage);
     } else {
+      const pendingThanks = await consumePendingDonationThankYouIfBegMatches(null);
+      if (pendingThanks?.begId) {
+        setBegId(pendingThanks.begId);
+        setRetryState({ begId: pendingThanks.begId, canRetry: true });
+      }
       setPhase('error');
       setMessage(
-        result.message ||
-          'We could not confirm this payment. If you were charged, contact support with your reference.'
+        'This payment did not go through. Go back to the request and try again. If you were charged, contact support with your reference.'
       );
     }
   }, [invalidateAppQueries, reference]);
+
+  const chooseMarketingConsent = useCallback(async (consent: boolean) => {
+    if (!reference || consentBusy) return;
+    setConsentBusy(true);
+    setConsentError(null);
+    try {
+      await recordGuestMarketingConsent(reference, consent);
+      const pending = pendingSuccessRef.current;
+      if (pending?.thanks) setThankYouSheet(pending.thanks);
+      setPhase('success');
+      setMessage(pending?.message || 'Thank you! Your donation was recorded.');
+    } catch (error) {
+      setConsentError(error instanceof Error ? error.message : 'We could not save your choice. Please try again.');
+    } finally {
+      setConsentBusy(false);
+    }
+  }, [consentBusy, reference]);
 
   const runVerify = useCallback(async () => {
     if (!reference) {
@@ -168,6 +211,25 @@ export default function PaymentCallbackScreen() {
     setMessage('Checking payment status…');
 
     const pending = await readPendingPaymentCheckout(reference);
+    if (!user) {
+      const verified = await verifyDonationByReference(reference, {
+        transactionId: transactionId || undefined,
+      });
+      if (verified.success) {
+        await applyVerifyResult(verified);
+        return;
+      }
+      markPaymentCheckoutInactive(reference);
+      await clearPendingPaymentCheckout();
+      const pendingThanks = await consumePendingDonationThankYouIfBegMatches(null);
+      if (pendingThanks?.begId) {
+        setBegId(pendingThanks.begId);
+        setRetryState({ begId: pendingThanks.begId, canRetry: true });
+      }
+      setPhase('cancelled');
+      setMessage('This payment was cancelled. No donation was recorded. You can go back and try again.');
+      return;
+    }
     try {
       const result = await withUnauthorizedRecovery(signOut, (token) =>
         cancelDonationByReference(token, reference)
@@ -212,7 +274,7 @@ export default function PaymentCallbackScreen() {
       setPhase('error');
       setMessage(error instanceof Error ? error.message : 'Could not cancel this payment.');
     }
-  }, [reference, runVerify, signOut]);
+  }, [reference, transactionId, runVerify, signOut, user, applyVerifyResult]);
 
   const completeCheckoutFlow = useCallback(async () => {
     if (!reference || verifyHandledRef.current) return;
@@ -370,6 +432,7 @@ export default function PaymentCallbackScreen() {
   const showStatusCard =
     phase === 'checkout' ||
     phase === 'loading' ||
+    phase === 'consent' ||
     phase === 'cancelled' ||
     (phase === 'success' && !showThankYouModal) ||
     phase === 'error';
@@ -398,6 +461,33 @@ export default function PaymentCallbackScreen() {
                   ? 'Complete your payment in the secure checkout. You will return here when finished.'
                   : message}
               </Text>
+            </>
+          ) : phase === 'consent' ? (
+            <>
+              <Text style={styles.emoji}>✓</Text>
+              <Text style={styles.title}>Payment confirmed</Text>
+              <Text style={styles.body}>
+                Your donation is recorded and a receipt is on its way. Would you like occasional emails from Plz? This is optional.
+              </Text>
+              {consentError ? <Text style={styles.body}>{consentError}</Text> : null}
+              <Pressable
+                style={styles.primaryBtn}
+                onPress={() => void chooseMarketingConsent(true)}
+                disabled={consentBusy}
+                accessibilityRole="button"
+                accessibilityLabel="Yes, email me"
+              >
+                <Text style={styles.primaryBtnLabel}>{consentBusy ? 'Saving…' : 'Yes, email me'}</Text>
+              </Pressable>
+              <Pressable
+                style={styles.secondaryBtn}
+                onPress={() => void chooseMarketingConsent(false)}
+                disabled={consentBusy}
+                accessibilityRole="button"
+                accessibilityLabel="No thanks"
+              >
+                <Text style={styles.secondaryBtnLabel}>No thanks</Text>
+              </Pressable>
             </>
           ) : phase === 'success' ? (
             <>
@@ -460,6 +550,16 @@ export default function PaymentCallbackScreen() {
                 <Text style={styles.ref} selectable>
                   Reference: {reference}
                 </Text>
+              ) : null}
+              {begId ? (
+                <Pressable
+                  style={styles.primaryBtn}
+                  onPress={returnToCancelledRequest}
+                  accessibilityRole="button"
+                  accessibilityLabel="Try again"
+                >
+                  <Text style={styles.primaryBtnLabel}>Try again</Text>
+                </Pressable>
               ) : null}
               <Pressable
                 style={styles.supportBtn}

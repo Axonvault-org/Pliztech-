@@ -65,7 +65,7 @@ export function BegEvidenceButton({
         accessibilityRole="button"
         accessibilityLabel="View request evidence"
       >
-        <Ionicons name="document-text-outline" size={15} color="#2E8BEA" />
+        <Ionicons name="document-text-outline" size={15} color="#2B8AEB" />
         <Text style={styles.label}>{compact ? 'Evidence' : 'View evidence'}</Text>
       </Pressable>
       <BegEvidenceViewerModal
@@ -83,12 +83,12 @@ export function BegEvidenceButton({
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 36,
+    height: 32,
     alignSelf: 'flex-start',
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#BFDBFE',
-    backgroundColor: '#EFF6FF',
+    borderColor: '#CFE3FB',
+    backgroundColor: '#EAF3FE',
     paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -96,15 +96,15 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   buttonCompact: {
-    minHeight: 32,
-    paddingHorizontal: 10,
+    height: 32,
+    paddingHorizontal: 12,
   },
   pressed: {
     opacity: 0.82,
   },
   label: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#2E8BEA',
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#2B8AEB',
   },
 });

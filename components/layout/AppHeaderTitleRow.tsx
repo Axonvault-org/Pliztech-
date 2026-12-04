@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type TextStyle, type ViewStyle } from 'react-native';
 
 import { Text } from '@/components/Text';
 import { HeaderNotificationButton } from '@/components/home/HeaderNotificationButton';
@@ -13,7 +13,12 @@ export type AppHeaderTitleRowProps = {
   title: string;
   subtitle?: string;
   onPressBack?: () => void;
+  showBack?: boolean;
   backIconColor?: string;
+  /** Soft circular back control (Figma Support hub). */
+  backButtonVariant?: 'default' | 'pill';
+  titleStyle?: TextStyle;
+  subtitleStyle?: TextStyle;
   marginBottom?: number;
   /** Replaces the entire right column (use for Notifications “Mark all read”, etc.). */
   rightSlot?: ReactNode;
@@ -26,7 +31,11 @@ export function AppHeaderTitleRow({
   title,
   subtitle,
   onPressBack,
+  showBack = true,
   backIconColor = '#1F2937',
+  backButtonVariant = 'default',
+  titleStyle,
+  subtitleStyle,
   marginBottom = 20,
   rightSlot,
   trailingActions,
@@ -57,21 +66,27 @@ export function AppHeaderTitleRow({
   return (
     <View style={[styles.row, { marginBottom }]}>
       <View style={styles.side}>
-        <Pressable
-          onPress={goBack}
-          style={styles.backButton}
-          accessibilityLabel="Go back"
-          accessibilityRole="button"
-        >
-          <Ionicons name="arrow-back" size={24} color={backIconColor} />
-        </Pressable>
+        {showBack ? (
+          <Pressable
+            onPress={goBack}
+            style={
+              backButtonVariant === 'pill'
+                ? [styles.backButton, styles.backButtonPill]
+                : styles.backButton
+            }
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+          >
+            <Ionicons name="arrow-back" size={22} color={backIconColor} />
+          </Pressable>
+        ) : null}
       </View>
       <View style={styles.titleBlock}>
-        <Text style={styles.title} numberOfLines={1}>
+        <Text style={[styles.title, titleStyle]} numberOfLines={1}>
           {title}
         </Text>
         {subtitle ? (
-          <Text style={styles.subtitle} numberOfLines={1}>
+          <Text style={[styles.subtitle, subtitleStyle]} numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
@@ -116,6 +131,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  backButtonPill: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#F1F3F6',
+    borderWidth: 1,
+    borderColor: '#E5E8EE',
+  } satisfies ViewStyle,
   titleBlock: {
     flex: 1,
     alignItems: 'center',

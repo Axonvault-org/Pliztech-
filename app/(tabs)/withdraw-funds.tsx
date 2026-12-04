@@ -47,6 +47,7 @@ import {
   begFundingProgress,
   begRaisedAmount,
   begWithdrawListStatusLabel,
+  isBegReadyToWithdraw,
   isBegWithdrawable,
 } from '@/lib/beg/withdrawable';
 import { getBegDonations } from '@/lib/api/donations';
@@ -95,7 +96,7 @@ function buildRows(
   donorCountByBeg: Map<string, number>
 ): WithdrawRow[] {
   return withdrawableBegs.map((beg) => {
-    const uiCat = apiCategorySlugToUiCategoryId(beg.category.slug);
+    const uiCat = apiCategorySlugToUiCategoryId(beg.category?.slug ?? 'other');
     const emoji = categoryEmojiForId(uiCat);
     const title = (beg.title ?? '').trim() || 'Your request';
     const donors = donorCountByBeg.get(beg.id) ?? 0;
@@ -268,7 +269,7 @@ export default function WithdrawFundsScreen() {
           getUserWithdrawals(token, { page: 1, limit: 100 }),
         ]);
 
-        const withdrawable = begsRes.begs.filter((b) => isBegWithdrawable(b));
+        const withdrawable = begsRes.begs.filter((b) => isBegReadyToWithdraw(b));
 
         const donorMap = new Map<string, number>();
         await Promise.all(
@@ -427,7 +428,7 @@ export default function WithdrawFundsScreen() {
         } catch {
           /* ignore */
         }
-        const uiCat = apiCategorySlugToUiCategoryId(beg.category.slug);
+        const uiCat = apiCategorySlugToUiCategoryId(beg.category?.slug ?? 'other');
         const emoji = categoryEmojiForId(uiCat);
         const title = (beg.title ?? '').trim() || 'Your request';
         const donorSubtitle =
@@ -755,8 +756,8 @@ export default function WithdrawFundsScreen() {
                 >
                   <Text style={styles.screenTitle}>Select a request</Text>
                   <Text style={styles.screenSubtitle}>
-                    Withdraw donations you&apos;ve received at any time. Active requests will close
-                    when you withdraw.
+                    Collect donations from requests that have reached their goal or ended. To
+                    withdraw from a request that is still active, open that request and end it.
                   </Text>
 
                   <WithdrawSettlementNotice />
@@ -782,8 +783,7 @@ export default function WithdrawFundsScreen() {
                       <Text style={styles.emptyEmoji}>🏦</Text>
                       <Text style={styles.emptyTitle}>Nothing to withdraw yet</Text>
                       <Text style={styles.emptySub}>
-                        When you receive donations on a request, it will appear here so you can
-                        withdraw to your bank account.
+                        A request appears here once it is fully funded or its time has ended.
                       </Text>
                     </View>
                   ) : null}

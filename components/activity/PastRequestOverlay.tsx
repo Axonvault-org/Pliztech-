@@ -28,6 +28,8 @@ import { getReactions, toggleReaction, type ReactionsPayload } from '@/lib/api/r
 import { createStory } from '@/lib/api/stories';
 import { formatPlizApiErrorForUser, PlizApiError } from '@/lib/api/types';
 import { withUnauthorizedRecovery } from '@/lib/auth/session-expired';
+import { communityStoriesHref } from '@/lib/navigation/community-stories';
+import { requestReactionChoices } from '@/lib/beg/request-reactions';
 import type { ActivityRequest, ActivityRequestStatus } from '@/lib/types/activity';
 import type { RequestDetail } from '@/lib/types/requests';
 
@@ -43,7 +45,6 @@ const SECTION_BLUE = '#1E40AF';
 const STORY_MAX_CHARS = 500;
 const STORY_MAX_WORDS = 60;
 const STORY_MIN_CHARS = 10;
-const REACTION_PILLS = ['👍', '❤️', '😂'];
 
 function countWords(text: string): number {
   return text
@@ -59,7 +60,7 @@ function formatNaira(amount: number) {
 function statusMeta(status: ActivityRequestStatus): { label: string; showCheck: boolean } {
   switch (status) {
     case 'funded':
-      return { label: 'Fully Funded', showCheck: true };
+      return { label: 'Completed', showCheck: true };
     case 'expired':
       return { label: 'Ended', showCheck: false };
     case 'withdrawn':
@@ -348,27 +349,31 @@ export function PastRequestOverlay({ visible, onClose, summary }: PastRequestOve
                 Reaction ({reactionTotal})
               </Text>
               <View style={styles.reactionRow}>
-                {REACTION_PILLS.map((emoji) => (
-                  <Pressable
-                    key={emoji}
-                    style={[
-                      styles.reactionPill,
-                      reactions?.userReaction === emoji && styles.reactionPillSelected,
-                      reactionBusy === emoji && styles.reactionPillBusy,
-                    ]}
-                    onPress={() => void onToggleReaction(emoji)}
-                    disabled={Boolean(reactionBusy)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`React with ${emoji}`}
-                    accessibilityState={{ selected: reactions?.userReaction === emoji }}
-                  >
-                    <Text style={styles.reactionEmoji}>{emoji}</Text>
-                    <Text style={styles.reactionCount}>
-                      {apiReactionCounts.get(emoji) ??
-                        (emoji === '👍' ? thumbsUp : emoji === '❤️' ? hearts : gifts)}
-                    </Text>
-                  </Pressable>
-                ))}
+                {requestReactionChoices(reactions?.userReaction).map(({ emoji, label }) => {
+                  const selected = reactions?.userReaction === emoji;
+                  return (
+                    <Pressable
+                      key={emoji}
+                      style={[
+                        styles.reactionPill,
+                        selected && styles.reactionPillSelected,
+                        reactionBusy === emoji && styles.reactionPillBusy,
+                      ]}
+                      onPress={() => void onToggleReaction(emoji)}
+                      disabled={Boolean(reactionBusy)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        selected ? `Remove ${label} reaction` : `React with ${label}`
+                      }
+                      accessibilityState={{ selected }}
+                    >
+                      <Text style={styles.reactionEmoji}>{emoji}</Text>
+                      <Text style={styles.reactionCount}>
+                        {apiReactionCounts.get(emoji) ?? 0}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
 
               <View style={styles.testimonyHeader}>
@@ -444,7 +449,7 @@ export function PastRequestOverlay({ visible, onClose, summary }: PastRequestOve
         }}
         onViewStories={() => {
           setSuccessMessage(null);
-          router.replace('/(tabs)/stories-feed' as Href);
+          router.replace(communityStoriesHref);
         }}
       />
     </>

@@ -2,7 +2,14 @@ import { useFocusEffect, useNavigation, usePathname } from 'expo-router';
 import { useCallback } from 'react';
 import { BackHandler, Platform } from 'react-native';
 
-const AUTHENTICATED_ROOT_PATHS = new Set(['/', '/browse', '/create', '/activity', '/profile']);
+const AUTHENTICATED_ROOT_PATHS = new Set([
+  '/',
+  '/browse',
+  '/create',
+  '/activity',
+  '/chat',
+  '/profile',
+]);
 
 /**
  * On Android, block the hardware back key from popping the root stack into

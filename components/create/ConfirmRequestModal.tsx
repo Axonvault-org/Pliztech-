@@ -35,7 +35,9 @@ export type ConfirmRequestModalProps = {
   /** Category label e.g. "Work & Hustle Support" */
   categoryLabel: string;
   categoryIcon: keyof typeof Ionicons.glyphMap;
+  title: string;
   description: string;
+  mode?: 'create' | 'edit';
   amountRequested: number;
   platformFeePercent?: number;
   /** VAT on platform fee (government levy), shown as info line */
@@ -51,7 +53,9 @@ export function ConfirmRequestModal({
   onConfirm,
   categoryLabel,
   categoryIcon,
+  title,
   description,
+  mode = 'create',
   amountRequested,
   platformFeePercent = PLATFORM_FEE_PERCENT,
   vatGovPercent = VAT_ON_PLATFORM_FEE_PERCENT,
@@ -94,9 +98,13 @@ export function ConfirmRequestModal({
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
           >
-            <Text style={styles.title}>Confirm your Request</Text>
+            <Text style={styles.title}>
+              {mode === 'edit' ? 'Save your changes' : 'Confirm your Request'}
+            </Text>
             <Text style={styles.subtitle}>
-              Once submitted, you cannot edit or delete this request. Review can take up to 48 hours.
+              {mode === 'edit'
+                ? 'Saving keeps this request in the approval queue.'
+                : 'You can edit this request until it is approved. Review can take up to 48 hours.'}
             </Text>
 
             <View style={styles.detailCard}>
@@ -104,6 +112,7 @@ export function ConfirmRequestModal({
                 <Ionicons name={categoryIcon} size={20} color="#6B7280" />
                 <Text style={styles.categoryTitle}>{categoryLabel}</Text>
               </View>
+              <Text style={styles.requestTitle}>{title.trim()}</Text>
               <Text style={styles.description}>{description.trim()}</Text>
 
               <View style={styles.divider} />
@@ -162,7 +171,9 @@ export function ConfirmRequestModal({
                       <View style={styles.confirmCheckCircle}>
                         <Ionicons name="checkmark" size={18} color={CTA_COLORS.blueStart} />
                       </View>
-                      <Text style={styles.confirmText}>Confirm</Text>
+                      <Text style={styles.confirmText}>
+                        {mode === 'edit' ? 'Save changes' : 'Confirm'}
+                      </Text>
                     </View>
                   )}
                 </LinearGradient>

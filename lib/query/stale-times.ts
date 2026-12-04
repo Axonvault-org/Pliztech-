@@ -7,6 +7,8 @@ export const STALE_TIMES = {
   begsFeed: 2 * 60 * 1000,
   /** Single beg detail */
   begDetail: 2 * 60 * 1000,
+  /** Emoji reactions on a request */
+  begReactions: 2 * 60 * 1000,
   /** Public donor list on a beg (server cache ~5 min) */
   begDonations: 2 * 60 * 1000,
   /** Profile picture URL */

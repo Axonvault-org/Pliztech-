@@ -187,7 +187,7 @@ export default function BrowseScreen() {
   );
 
   return (
-    <Screen backgroundColor="#FFFFFF">
+    <Screen backgroundColor="#FFFFFF" includeBottomSafeArea={false}>
       <AppHeaderLogoRow />
 
       <FlatList

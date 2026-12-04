@@ -2,8 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { getBegById, type BegFeedItem } from '@/lib/api/beg';
 import { getBegDonations, type GetBegDonationsResult } from '@/lib/api/donations';
+import { getReactions, type ReactionsPayload } from '@/lib/api/reactions';
 import { PlizApiError } from '@/lib/api/types';
 import { getAccessToken } from '@/lib/auth/access-token';
+import { withUnauthorizedRecovery } from '@/lib/auth/session-expired';
 import { findBegInFeedCache } from '@/lib/query/beg-feed-cache';
 import { queryKeys } from '@/lib/query/query-keys';
 import { STALE_TIMES } from '@/lib/query/stale-times';
@@ -36,8 +38,28 @@ export function useBegDetailQuery(begId: string | undefined) {
     },
     enabled: Boolean(begId),
     staleTime: STALE_TIMES.begDetail,
+    refetchOnMount: 'always',
     placeholderData: () =>
       begId ? findBegInFeedCache(queryClient, begId) : undefined,
+    retry: queryRetry,
+    retryDelay: queryRetryDelay,
+  });
+}
+
+export function useBegReactionsQuery(
+  begId: string | undefined,
+  signOut: () => Promise<void>
+) {
+  return useQuery({
+    queryKey: begId ? queryKeys.begReactions(begId) : ['begs', 'reactions', ''],
+    queryFn: async (): Promise<ReactionsPayload> => {
+      if (!begId) {
+        throw new Error('Request id is required');
+      }
+      return withUnauthorizedRecovery(signOut, (token) => getReactions(token, 'beg', begId));
+    },
+    enabled: Boolean(begId),
+    staleTime: STALE_TIMES.begReactions,
     retry: queryRetry,
     retryDelay: queryRetryDelay,
   });

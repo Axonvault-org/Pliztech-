@@ -3,18 +3,27 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/Text';
 
-const HEADING = '#1F2937';
-const BODY = '#6B7280';
-const BRAND_BLUE = '#2E8BEA';
+const NAVY = '#0F172A';
+const BLUE = '#2B8AEB';
+const BORDER = '#E5E8EE';
 
 export interface CategoryChipProps {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
+  iconBg: string;
+  iconColor: string;
   selected?: boolean;
   onPress: () => void;
 }
 
-export function CategoryChip({ label, icon, selected, onPress }: CategoryChipProps) {
+export function CategoryChip({
+  label,
+  icon,
+  iconBg,
+  iconColor,
+  selected,
+  onPress,
+}: CategoryChipProps) {
   return (
     <Pressable
       onPress={onPress}
@@ -23,48 +32,69 @@ export function CategoryChip({ label, icon, selected, onPress }: CategoryChipPro
       accessibilityState={{ selected }}
       accessibilityLabel={label}
     >
-      <Ionicons
-        name={icon}
-        size={15}
-        color={selected ? BRAND_BLUE : BODY}
-        style={styles.icon}
-      />
+      <View style={[styles.iconCircle, { backgroundColor: iconBg }]}>
+        <Ionicons name={icon} size={18} color={iconColor} />
+      </View>
       <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={2}>
         {label}
       </Text>
+      {selected ? (
+        <View style={styles.check}>
+          <Ionicons name="checkmark" size={13} color="#FFFFFF" />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   chip: {
+    width: '48.5%',
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    borderRadius: 10,
+    gap: 8,
+    paddingLeft: 9,
+    paddingRight: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: BORDER,
     backgroundColor: '#FFFFFF',
-    marginBottom: 6,
-    marginRight: 6,
-    minWidth: '47%',
+    marginTop: 8,
   },
   chipSelected: {
-    borderColor: BRAND_BLUE,
-    backgroundColor: '#EFF6FF',
+    borderColor: BLUE,
+    backgroundColor: '#EAF3FE',
   },
-  icon: {
-    marginRight: 6,
+  iconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
-    fontSize: 11,
-    lineHeight: 14,
-    color: HEADING,
     flex: 1,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: NAVY,
   },
   labelSelected: {
-    color: BRAND_BLUE,
-    fontWeight: '600',
+    color: BLUE,
+  },
+  check: {
+    position: 'absolute',
+    top: -6,
+    right: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: BLUE,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -5,8 +5,11 @@ import * as Notifications from 'expo-notifications';
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
+import { useQueryClient } from '@tanstack/react-query';
+
 import { getNotificationPreferences } from '@/lib/api/notification-preferences';
 import { registerPushToken, unregisterPushToken } from '@/lib/api/push-token';
+import { invalidateSupportFromPushData } from '@/lib/realtime/support-chat-invalidate';
 import { navigateFromPushNotificationData } from '@/lib/navigation/push-notification-navigation';
 
 Notifications.setNotificationHandler({
@@ -148,6 +151,7 @@ export async function syncPushTokenRegistration(): Promise<void> {
 
 /** Register listeners and sync token when user is authenticated. */
 export function usePushNotifications(enabled: boolean): void {
+  const queryClient = useQueryClient();
   const responseListener = useRef<Notifications.EventSubscription | null>(null);
   const receivedListener = useRef<Notifications.EventSubscription | null>(null);
 
@@ -158,8 +162,9 @@ export function usePushNotifications(enabled: boolean): void {
 
     void handleColdStartNotificationResponse();
 
-    receivedListener.current = Notifications.addNotificationReceivedListener(() => {
-      /* Foreground delivery — inbox refetch handled by focus hooks */
+    receivedListener.current = Notifications.addNotificationReceivedListener((notification) => {
+      const data = notification.request.content.data as Record<string, unknown> | undefined;
+      invalidateSupportFromPushData(queryClient, data);
     });
 
     responseListener.current = Notifications.addNotificationResponseReceivedListener(
@@ -172,5 +177,5 @@ export function usePushNotifications(enabled: boolean): void {
       receivedListener.current?.remove();
       responseListener.current?.remove();
     };
-  }, [enabled]);
+  }, [enabled, queryClient]);
 }

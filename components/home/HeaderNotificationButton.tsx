@@ -9,6 +9,8 @@ export type HeaderNotificationButtonProps = {
   onPress: () => void;
   /** Unread inbox count from GET /api/notifications/unread-count */
   unreadCount?: number;
+  /** Detail screens use the larger neutral circle from the request design. */
+  variant?: 'default' | 'detail';
 };
 
 function formatBadgeCount(count: number): string {
@@ -22,14 +24,16 @@ function formatBadgeCount(count: number): string {
 export function HeaderNotificationButton({
   onPress,
   unreadCount = 0,
+  variant = 'default',
 }: HeaderNotificationButtonProps) {
   const hasUnread = unreadCount > 0;
   const badgeLabel = hasUnread ? formatBadgeCount(unreadCount) : undefined;
+  const detail = variant === 'detail';
 
   return (
     <Pressable
       onPress={onPress}
-      style={styles.wrap}
+      style={[styles.wrap, detail && styles.wrapDetail]}
       accessibilityLabel={
         hasUnread
           ? `Notifications, ${unreadCount} unread`
@@ -37,8 +41,12 @@ export function HeaderNotificationButton({
       }
       accessibilityRole="button"
     >
-      <View style={styles.circle}>
-        <Ionicons name="notifications-outline" size={22} color={BRAND_BLUE} />
+      <View style={[styles.circle, detail && styles.circleDetail]}>
+        <Ionicons
+          name="notifications-outline"
+          size={detail ? 20 : 22}
+          color={detail ? '#0F172A' : BRAND_BLUE}
+        />
         {hasUnread ? (
           <View style={[styles.badge, badgeLabel === '99+' && styles.badgeWide]}>
             <Text style={styles.badgeText}>{badgeLabel}</Text>
@@ -53,6 +61,9 @@ const styles = StyleSheet.create({
   wrap: {
     padding: 4,
   },
+  wrapDetail: {
+    padding: 0,
+  },
   circle: {
     width: 40,
     height: 40,
@@ -63,6 +74,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E5E7EB',
     position: 'relative',
+  },
+  circleDetail: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#F1F3F6',
+    borderColor: '#E5E8EE',
   },
   badge: {
     position: 'absolute',
