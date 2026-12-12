@@ -138,7 +138,14 @@ function iconForType(type: string): { icon: NotificationListIcon; iconColor: str
     case 'evidence_flagged':
     case 'evidence_spam_alert':
     case 'evidence_visibility_changed':
+    case 'moderation_blocked':
+    case 'moderation_rejected':
       return { icon: 'alert-circle', iconColor: '#DC2626' };
+    case 'moderation_flagged':
+    case 'moderation_changes':
+      return { icon: 'time', iconColor: '#EA580C' };
+    case 'moderation_approved':
+      return { icon: 'checkmark-circle', iconColor: '#22C55E' };
     default:
       return { icon: 'gift', iconColor: '#38BDF8' };
   }

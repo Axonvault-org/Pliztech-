@@ -16,6 +16,7 @@ import { RequesterAvatar } from '@/components/request/RequesterAvatar';
 import { SCREEN, Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { getBegById, recordSharedRequestView, type BegFeedItem } from '@/lib/api/beg';
+import { getShareVisitorId, shareReferrerHost } from '@/lib/share/visitor';
 import { initializeGuestDonation } from '@/lib/api/donations';
 import { getBegEvidence, type BegEvidenceItem } from '@/lib/api/evidence';
 import { PlizApiError } from '@/lib/api/types';
@@ -94,7 +95,11 @@ export function SharedRequestPage({ requestId }: SharedRequestPageProps) {
         setEvidence(files);
         if (!recordedOpens.has(requestId)) {
           recordedOpens.add(requestId);
-          const counts = await recordSharedRequestView(requestId).catch(() => null);
+          const visitorId = await getShareVisitorId();
+          const counts = await recordSharedRequestView(requestId, {
+            visitorId,
+            referrerHost: shareReferrerHost(),
+          }).catch(() => null);
           if (!cancelled && counts) {
             setViews(counts.viewCount);
             setImpressions(counts.impressionCount);
@@ -153,7 +158,7 @@ export function SharedRequestPage({ requestId }: SharedRequestPageProps) {
   const goToLogin = () => {
     router.push({
       pathname: '/(auth)/login',
-      params: requestId ? { next: `/request/${requestId}` } : {},
+      params: requestId ? { next: `/request/${requestId}?plz_share=1` } : {},
     });
   };
 
@@ -162,7 +167,7 @@ export function SharedRequestPage({ requestId }: SharedRequestPageProps) {
   };
 
   const openInApp = () => {
-    const url = requestId ? `plz://request/${requestId}` : 'plz://';
+    const url = requestId ? `plz://request/${requestId}?plz_share=1` : 'plz://';
     void Linking.openURL(url);
   };
 

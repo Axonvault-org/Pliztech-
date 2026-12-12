@@ -49,7 +49,8 @@ import { IdentityVerifiedBadge } from '@/components/safety/IdentityVerifiedBadge
 import { Screen } from '@/components/Screen';
 import { REQUEST_CATEGORIES } from '@/constants/categories';
 import { requestReactionChoices } from '@/lib/beg/request-reactions';
-import { begFeedItemToRequestDetail, cancelOwnBeg, deleteOwnBeg } from '@/lib/api/beg';
+import { begFeedItemToRequestDetail, cancelOwnBeg, deleteOwnBeg, recordSharedRequestView } from '@/lib/api/beg';
+import { getShareVisitorId, shareReferrerHost } from '@/lib/share/visitor';
 import {
   cancelDonationByReference,
   initializeDonation,
@@ -2281,8 +2282,25 @@ const styles = StyleSheet.create({
 
 export default function RequestRoute() {
   const { user, isLoading } = useCurrentUser();
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const params = useLocalSearchParams<{ id?: string | string[]; plz_share?: string | string[] }>();
   const requestId = typeof params.id === 'string' ? params.id : params.id?.[0];
+  const fromShare = (Array.isArray(params.plz_share) ? params.plz_share[0] : params.plz_share) === '1';
+
+  useEffect(() => {
+    if (!user || !requestId || !fromShare) return;
+    let cancelled = false;
+    void (async () => {
+      const visitorId = await getShareVisitorId();
+      if (cancelled) return;
+      await recordSharedRequestView(requestId, {
+        visitorId,
+        referrerHost: shareReferrerHost(),
+      }).catch(() => null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, requestId, fromShare]);
 
   if (isLoading && !user) {
     return (

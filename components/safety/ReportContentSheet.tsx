@@ -39,12 +39,12 @@ export function ReportContentSheet({
   onClose,
   onSubmit,
 }: ReportContentSheetProps) {
-  const [category, setCategory] = useState<ReportCategory>('other');
+  const [category, setCategory] = useState<ReportCategory | null>(null);
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const reset = () => {
-    setCategory('other');
+    setCategory(null);
     setReason('');
     setSubmitting(false);
   };
@@ -56,15 +56,15 @@ export function ReportContentSheet({
   };
 
   const handleSubmit = async () => {
-    const trimmed = reason.trim();
-    if (trimmed.length < 10) {
-      Alert.alert('Add more detail', 'Please describe the issue in at least 10 characters.');
+    if (!category) {
+      Alert.alert('Choose a reason', 'Select the guideline this content violates.');
       return;
     }
     if (submitting) return;
     setSubmitting(true);
     try {
-      await onSubmit({ category, reason: trimmed });
+      const trimmed = reason.trim();
+      await onSubmit({ category, ...(trimmed ? { reason: trimmed } : {}) });
       reset();
       onClose();
       Alert.alert('Report submitted', 'Thank you. Our team will review this content.');
@@ -103,19 +103,19 @@ export function ReportContentSheet({
             </Text>
           ) : null}
 
-          <Text style={styles.label}>Category</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+          <Text style={styles.label}>Reason</Text>
+          <ScrollView style={styles.reasons} keyboardShouldPersistTaps="handled">
             {REPORT_CATEGORIES.map((value) => {
               const selected = category === value;
               return (
                 <Pressable
                   key={value}
-                  style={[styles.chip, selected && styles.chipSelected]}
+                  style={[styles.reason, selected && styles.reasonSelected]}
                   onPress={() => setCategory(value)}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                 >
-                  <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
+                  <Text style={[styles.reasonText, selected && styles.reasonTextSelected]}>
                     {REPORT_CATEGORY_LABELS[value]}
                   </Text>
                 </Pressable>
@@ -123,12 +123,12 @@ export function ReportContentSheet({
             })}
           </ScrollView>
 
-          <Text style={styles.label}>Reason</Text>
+          <Text style={styles.label}>Details</Text>
           <TextInput
             style={styles.input}
             value={reason}
             onChangeText={setReason}
-            placeholder="Describe what is wrong (10–500 characters)"
+            placeholder="Add details (optional)"
             placeholderTextColor="#9CA3AF"
             multiline
             maxLength={500}
@@ -191,24 +191,24 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     marginTop: 12,
   },
-  chipScroll: {
-    marginBottom: 4,
+  reasons: {
+    maxHeight: 220,
   },
-  chip: {
+  reason: {
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
+    paddingVertical: 10,
+    borderRadius: 10,
     backgroundColor: '#F3F4F6',
-    marginRight: 8,
+    marginBottom: 8,
   },
-  chipSelected: {
+  reasonSelected: {
     backgroundColor: '#DBEAFE',
   },
-  chipText: {
-    fontSize: 13,
-    color: '#4B5563',
+  reasonText: {
+    fontSize: 14,
+    color: '#374151',
   },
-  chipTextSelected: {
+  reasonTextSelected: {
     color: '#1D4ED8',
     fontWeight: '600',
   },
