@@ -4,12 +4,13 @@ import { isWebAuthEnvironment } from '@/lib/auth/web-auth';
 import { apiFailureFromResponseJson, PlizApiError } from './types';
 
 export const REPORT_CATEGORIES = [
-  'spam',
-  'sexual_content',
-  'hate_speech',
-  'violence',
-  'fraud',
+  'sensitive_information',
+  'offensive_language',
   'harassment',
+  'hate_speech',
+  'sexual_content',
+  'fraud',
+  'spam',
   'other',
 ] as const;
 
@@ -17,16 +18,17 @@ export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
 
 export type ReportContentBody = {
   category: ReportCategory;
-  reason: string;
+  reason?: string;
 };
 
 export const REPORT_CATEGORY_LABELS: Record<ReportCategory, string> = {
-  spam: 'Spam',
-  sexual_content: 'Sexual content',
-  hate_speech: 'Hate speech',
-  violence: 'Violence',
-  fraud: 'Fraud or scam',
-  harassment: 'Harassment',
+  sensitive_information: 'Sharing personal or sensitive information',
+  offensive_language: 'Offensive or abusive language',
+  harassment: 'Harassment or threats',
+  hate_speech: 'Hate speech or discrimination',
+  sexual_content: 'Inappropriate or sexually explicit content',
+  fraud: 'Fraudulent or misleading content',
+  spam: 'Spam or suspicious activity',
   other: 'Other',
 };
 

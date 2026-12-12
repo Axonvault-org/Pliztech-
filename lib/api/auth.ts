@@ -21,13 +21,15 @@ import {
 export async function signup(
   body: SignupRequestBody
 ): Promise<SignupSuccessResponse['data']> {
+  const { getShareVisitorId } = await import('@/lib/share/visitor');
+  const shareVisitorId = await getShareVisitorId().catch(() => undefined);
   const res = await fetch(apiUrl('/api/auth/signup'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, ...(shareVisitorId ? { shareVisitorId } : {}) }),
   });
 
   let json: unknown;
@@ -336,6 +338,8 @@ export async function changePassword(
  * POST /api/auth/login
  */
 export async function login(body: LoginRequestBody): Promise<LoginSuccessData> {
+  const { getShareVisitorId } = await import('@/lib/share/visitor');
+  const shareVisitorId = await getShareVisitorId().catch(() => undefined);
   const res = await fetch(apiUrl('/api/auth/login'), {
     method: 'POST',
     headers: {
@@ -345,6 +349,7 @@ export async function login(body: LoginRequestBody): Promise<LoginSuccessData> {
     body: JSON.stringify({
       email: body.email.trim(),
       password: body.password,
+      ...(shareVisitorId ? { shareVisitorId } : {}),
     }),
     credentials: isWebAuthEnvironment() ? 'include' : 'omit',
   });

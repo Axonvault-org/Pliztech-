@@ -311,12 +311,15 @@ export async function initializeDonation(
     headers.Authorization = `Bearer ${accessToken.trim()}`;
   }
 
+  const { getShareVisitorId } = await import('@/lib/share/visitor');
+  const shareVisitorId = await getShareVisitorId().catch(() => undefined);
   let res: Response;
   try {
     res = await fetch(url, {
       method: 'POST',
       headers,
       body: JSON.stringify({
+        ...(shareVisitorId ? { shareVisitorId } : {}),
         begId: body.begId,
         amount: body.amount,
         paymentMethod: toApiPaymentMethod(body.paymentMethod),

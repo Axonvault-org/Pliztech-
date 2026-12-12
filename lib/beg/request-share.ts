@@ -5,14 +5,14 @@ const BLOCKED_STATUSES = new Set(['deleted', 'cancelled', 'rejected']);
 /** Public page for a request. Recipients land on the original request. */
 export function requestPublicUrl(requestId: string): string {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin.replace(/\/$/, '')}/request/${requestId}`;
+    return `${window.location.origin.replace(/\/$/, '')}/request/${requestId}?plz_share=1`;
   }
   const base = (
     process.env.EXPO_PUBLIC_FRONTEND_URL?.trim() ||
     process.env.EXPO_PUBLIC_WEB_APP_URL?.trim() ||
     (__DEV__ ? 'http://localhost:8081' : 'https://app.plz.ng')
   ).replace(/\/$/, '');
-  return `${base}/request/${requestId}`;
+  return `${base}/request/${requestId}?plz_share=1`;
 }
 
 export function requestShareMessage(title: string, requestId: string): string {

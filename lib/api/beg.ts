@@ -295,11 +295,16 @@ export async function setOwnBegReshare(
 
 /** POST /api/begs/:id/view — count one open of a shared link. */
 export async function recordSharedRequestView(
-  begId: string
+  begId: string,
+  attribution?: { visitorId?: string; referrerHost?: string }
 ): Promise<{ viewCount: number; impressionCount: number }> {
   const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}/view`), {
     method: 'POST',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      visitorId: attribution?.visitorId,
+      referrerHost: attribution?.referrerHost,
+    }),
   });
 
   let json: unknown;
