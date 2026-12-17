@@ -29,6 +29,8 @@ import { Text } from '@/components/Text';
 import { ProgressBar } from '@/components/ProgressBar';
 import { AmountChip } from '@/components/request/AmountChip';
 import { RequestDetailHeader } from '@/components/request/RequestDetailHeader';
+import { FulfillRequestSheet } from '@/components/activity/FulfillRequestSheet';
+import { CancelRequestDialog, CancelWithDonationsDialog } from '@/components/request/CancelRequestDialog';
 import { OwnerRequestDetail } from '@/components/request/OwnerRequestDetail';
 import { RequestOwnerActions } from '@/components/request/RequestOwnerActions';
 import { canUserShareRequest, shareRequestLink } from '@/lib/beg/request-share';
@@ -49,7 +51,14 @@ import { IdentityVerifiedBadge } from '@/components/safety/IdentityVerifiedBadge
 import { Screen } from '@/components/Screen';
 import { REQUEST_CATEGORIES } from '@/constants/categories';
 import { requestReactionChoices } from '@/lib/beg/request-reactions';
-import { begFeedItemToRequestDetail, cancelOwnBeg, deleteOwnBeg, recordSharedRequestView } from '@/lib/api/beg';
+import {
+  begFeedItemToRequestDetail,
+  cancelOwnBeg,
+  deleteOwnBeg,
+  fulfillOwnBeg,
+  recordSharedRequestView,
+  type FulfillReason,
+} from '@/lib/api/beg';
 import { getShareVisitorId, shareReferrerHost } from '@/lib/share/visitor';
 import {
   cancelDonationByReference,
@@ -448,6 +457,13 @@ function RequestDetailScreen() {
     showRecipientName: boolean;
     donationId?: string;
   } | null>(null);
+  const [fulfillOpen, setFulfillOpen] = useState(false);
+  const [fulfillStep, setFulfillStep] = useState<'reason' | 'success'>('reason');
+  const [fulfillBusy, setFulfillBusy] = useState(false);
+  const [fulfilledAmount, setFulfilledAmount] = useState(0);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [donationsCancelOpen, setDonationsCancelOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const customAmountRef = useRef<TextInput>(null);
 
   useEffect(() => {
@@ -848,6 +864,51 @@ function RequestDetailScreen() {
       amountRequested: goal,
     });
 
+  const closeFulfillSheet = () => {
+    setFulfillOpen(false);
+    setFulfillStep('reason');
+    setFulfillBusy(false);
+  };
+
+  const confirmOwnerFulfill = async (reason: FulfillReason, note: string) => {
+    if (!id || fulfillBusy) return;
+    setFulfillBusy(true);
+    try {
+      const result = await withUnauthorizedRecovery(signOut, (token) =>
+        fulfillOwnBeg(token, id, reason, note)
+      );
+      setFulfilledAmount(result.amountRaised);
+      setFulfillStep('success');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.begDetail(id) });
+      void queryClient.invalidateQueries({ queryKey: ['begs'] });
+      void loadRequest();
+    } catch (error) {
+      Alert.alert('Could not mark as fulfilled', formatPlizApiErrorForUser(error));
+    } finally {
+      setFulfillBusy(false);
+    }
+  };
+
+  const finishOwnerFulfill = () => {
+    closeFulfillSheet();
+    router.push({ pathname: '/(tabs)/(main)/activity', params: { tab: 'requests' } });
+  };
+
+  const withdrawAfterOwnerFulfill = () => {
+    const amount = fulfilledAmount;
+    const begId = id;
+    closeFulfillSheet();
+    if (!begId || amount <= 0) return;
+    router.push({
+      pathname: '/(tabs)/withdraw-funds',
+      params: {
+        step: '2',
+        begId,
+        amount: String(amount),
+      },
+    });
+  };
+
   const onOwnerWithdrawPress = () => {
     router.push({
       pathname: '/(tabs)/withdraw-funds',
@@ -950,18 +1011,27 @@ function RequestDetailScreen() {
   };
 
   const onOwnerCancel = () => {
-    Alert.alert(
-      'Cancel this request?',
-      'It will leave the approval queue and will no longer accept donations. This cannot be undone.',
-      [
-        { text: 'Keep request', style: 'cancel' },
-        {
-          text: 'Cancel request',
-          style: 'destructive',
-          onPress: () => runOwnerBegAction('cancel', cancelOwnBeg),
-        },
-      ]
-    );
+    if (raised > 0) {
+      setDonationsCancelOpen(true);
+      return;
+    }
+    setCancelOpen(true);
+  };
+
+  const confirmOwnerCancel = async () => {
+    if (!id || cancelBusy) return;
+    setCancelBusy(true);
+    try {
+      await withUnauthorizedRecovery(signOut, (token) => cancelOwnBeg(token, id));
+      setCancelOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['begs'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.begDetail(id) });
+      void loadRequest();
+    } catch (error) {
+      Alert.alert('Could not cancel', formatPlizApiErrorForUser(error));
+    } finally {
+      setCancelBusy(false);
+    }
   };
   const viewerCanShare = canUserShareRequest({
     isOwner,
@@ -992,7 +1062,7 @@ function RequestDetailScreen() {
       : isWithdrawn
         ? 'Withdrawn early'
         : timeRemaining === 'Expired'
-          ? 'Ended'
+          ? 'Expired'
           : timeAgo;
   const fundingBadgeMuted =
     begStatus === 'funded' || isWithdrawn || timeRemaining === 'Expired';
@@ -1028,7 +1098,7 @@ function RequestDetailScreen() {
               onShare={shareRequest}
               canShare={viewerCanShare}
               canEdit={approved === false && begStatus === 'active'}
-              canCancel={begStatus === 'active' && raised === 0}
+              canCancel={begStatus === 'active'}
               canToggleReshare={
                 begStatus !== 'cancelled' && begStatus !== 'rejected' && begStatus !== 'deleted'
               }
@@ -1045,8 +1115,11 @@ function RequestDetailScreen() {
                 );
                 void queryClient.invalidateQueries({ queryKey: ['begs'] });
               }}
-              canWithdraw={ownerCanWithdraw}
-              onWithdraw={onOwnerWithdrawPress}
+              onFulfill={() => {
+                setFulfilledAmount(raised);
+                setFulfillStep('reason');
+                setFulfillOpen(true);
+              }}
               moderationMessage={ownerModerationMessage}
               moderationTone={
                 ownerModerationStatus === 'pending' ||
@@ -1600,12 +1673,42 @@ function RequestDetailScreen() {
         </View>
       </ScrollView>
 
+      <CancelWithDonationsDialog
+        visible={donationsCancelOpen}
+        amountRaised={raised}
+        onClose={() => setDonationsCancelOpen(false)}
+        onMarkFulfilled={() => {
+          setDonationsCancelOpen(false);
+          setFulfilledAmount(raised);
+          setFulfillStep('reason');
+          setFulfillOpen(true);
+        }}
+      />
+      <CancelRequestDialog
+        visible={cancelOpen}
+        busy={cancelBusy}
+        onKeep={() => {
+          if (cancelBusy) return;
+          setCancelOpen(false);
+        }}
+        onConfirm={() => void confirmOwnerCancel()}
+      />
+      <FulfillRequestSheet
+        visible={fulfillOpen}
+        step={fulfillStep}
+        amountRaised={fulfilledAmount}
+        busy={fulfillBusy}
+        onClose={closeFulfillSheet}
+        onConfirm={(reason, note) => void confirmOwnerFulfill(reason, note)}
+        onDone={finishOwnerFulfill}
+        onWithdraw={withdrawAfterOwnerFulfill}
+      />
       <DonationThankYouModal
         visible={donationThankYou != null}
         amount={donationThankYou?.amount ?? 0}
         recipientName={donationThankYou?.recipientName ?? ''}
         showRecipientName={donationThankYou?.showRecipientName ?? true}
-        donationId={donationThankYou?.donationId}
+        begId={id}
         onDone={() => {
           setDonationThankYou(null);
           void loadRequest();

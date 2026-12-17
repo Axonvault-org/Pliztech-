@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import { CancelRequestDialog } from '@/components/request/CancelRequestDialog';
 import { Text } from '@/components/Text';
 import { cancelOwnBeg, deleteOwnBeg, setOwnBegReshare } from '@/lib/api/beg';
 import { formatPlizApiErrorForUser } from '@/lib/api/types';
@@ -29,6 +30,7 @@ export function RequestOwnerActions({
   onReshareChanged,
 }: RequestOwnerActionsProps) {
   const [busy, setBusy] = useState<'cancel' | 'delete' | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [reshareOn, setReshareOn] = useState(allowReshare);
   const resharePending = useRef<boolean | null>(null);
 
@@ -47,18 +49,7 @@ export function RequestOwnerActions({
   };
 
   const onCancel = () => {
-    Alert.alert(
-      'Cancel this request?',
-      'It will leave the approval queue and will no longer accept donations. This cannot be undone.',
-      [
-        { text: 'Keep request', style: 'cancel' },
-        {
-          text: 'Cancel request',
-          style: 'destructive',
-          onPress: () => void run('cancel', cancelOwnBeg, onChanged),
-        },
-      ]
-    );
+    setCancelOpen(true);
   };
 
   const onDelete = () => {
@@ -88,8 +79,12 @@ export function RequestOwnerActions({
         Alert.alert('Sign in required', 'Please log in and try again.');
         return;
       }
-      const message = await action(token, begId);
-      Alert.alert(kind === 'delete' ? 'Request deleted' : 'Request cancelled', message, [
+      await action(token, begId);
+      if (kind === 'cancel') {
+        done();
+        return;
+      }
+      Alert.alert('Request deleted', 'This request has been deleted.', [
         { text: 'OK', onPress: done },
       ]);
     } catch (error) {
@@ -127,6 +122,20 @@ export function RequestOwnerActions({
 
   return (
     <View style={styles.row}>
+      <CancelRequestDialog
+        visible={cancelOpen}
+        busy={busy === 'cancel'}
+        onKeep={() => {
+          if (busy === 'cancel') return;
+          setCancelOpen(false);
+        }}
+        onConfirm={() => {
+          void run('cancel', cancelOwnBeg, () => {
+            setCancelOpen(false);
+            onChanged();
+          });
+        }}
+      />
       {canEdit ? (
         <Pressable onPress={onEdit} disabled={busy != null} accessibilityRole="button">
           <Text style={styles.link}>Edit</Text>

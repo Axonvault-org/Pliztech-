@@ -3,7 +3,7 @@ export const REQUEST_REACTION_EMOJIS = [
   { emoji: '❤️', label: 'Love' },
   { emoji: '👍', label: 'Like' },
   { emoji: '🙏', label: 'Praying' },
-  { emoji: '🎉', label: 'Celebrate' },
+  { emoji: '🥺', label: 'Touched' },
   { emoji: '🤗', label: 'Hug' },
 ] as const;
 
@@ -14,7 +14,7 @@ export type RequestReactionChoice = {
 
 /**
  * Picker options for a request. The five support emojis are always offered.
- * A reaction saved before that set (😂 or 😢) stays visible only for the person
+ * A reaction saved before that set (😂, 😢, or 🎉) stays visible only for the person
  * who already used it, so they can tap it again to remove it.
  */
 export function requestReactionChoices(

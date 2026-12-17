@@ -18,8 +18,17 @@ export type ActivityRequest = {
   /** From API `expiresAt` — e.g. "2h left", "Expired". */
   expiresLabel?: string;
   status: ActivityRequestStatus;
+  /** Raw request status from the API, used by manage actions. */
+  begStatus: string;
+  approved: boolean;
+  isWithdrawn: boolean;
+  expiresAt: string;
+  /** Goal the requester asked for. */
   amount: number;
+  /** Amount already given toward that goal. */
+  amountRaised: number;
   categoryId: string;
+  categoryLabel: string;
   icon: keyof typeof Ionicons.glyphMap;
 };
 

@@ -16,6 +16,8 @@ export interface RequestDetail extends BrowseRequest {
   /** From API; `false` until admin approves. */
   approved?: boolean;
   approvedAt?: string | null;
+  /** Last time the owner saved an edit. */
+  ownerEditedAt?: string | null;
   /** When false, only the requester can share this request. */
   allowReshare?: boolean;
   /** From API: false when expired, funded, cancelled, or not yet approved. */

@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
+import AddPlusIcon from '@/assets/icons/activity-menu/add-plus.svg';
 import { Text } from '@/components/Text';
 import { useStoryIndicator } from '@/contexts/StoryIndicatorContext';
 import { useUnreadSupportMessageCount } from '@/hooks/useUnreadSupportMessageCount';
@@ -55,13 +57,20 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
             <View key={route.key} style={styles.tabWrapper}>
               <Pressable
                 onPress={onPress}
-                style={styles.floatingButton}
+                style={({ pressed }) => [styles.floatingButton, pressed && styles.floatingButtonPressed]}
                 accessibilityRole="button"
                 accessibilityLabel={
                   typeof options.tabBarLabel === 'string' ? options.tabBarLabel : route.name
                 }
               >
-                <Ionicons name="add" size={32} color="#FFFFFF" />
+                <LinearGradient
+                  colors={['#2B7FE0', '#16284A']}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={styles.floatingGradient}
+                >
+                  <AddPlusIcon />
+                </LinearGradient>
               </Pressable>
             </View>
           );
@@ -180,18 +189,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   floatingButton: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: BRAND_BLUE,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 4,
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
     marginTop: Platform.OS === 'ios' ? -24 : -28,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
+    shadowColor: '#2B7FE0',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
     shadowRadius: 8,
     elevation: 8,
+  },
+  floatingButtonPressed: {
+    opacity: 0.9,
+  },
+  floatingGradient: {
+    flex: 1,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
     fontSize: 12,

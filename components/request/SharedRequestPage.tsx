@@ -240,14 +240,24 @@ export function SharedRequestPage({ requestId }: SharedRequestPageProps) {
             <Text style={styles.openAppTitle}>Plz</Text>
             <Text style={styles.openAppSubtitle}>Give faster in the app</Text>
           </View>
-          <Pressable
-            style={styles.openAppButton}
-            onPress={openInApp}
-            accessibilityRole="button"
-            accessibilityLabel="Open the Plz app"
-          >
-            <Text style={styles.openAppButtonText}>Open</Text>
-          </Pressable>
+          <View style={styles.openAppActions}>
+            <Pressable
+              style={styles.openAppSecondary}
+              onPress={goToLogin}
+              accessibilityRole="button"
+              accessibilityLabel="Log in"
+            >
+              <Text style={styles.openAppSecondaryText}>Log in</Text>
+            </Pressable>
+            <Pressable
+              style={styles.openAppButton}
+              onPress={openInApp}
+              accessibilityRole="button"
+              accessibilityLabel="Open the Plz app"
+            >
+              <Text style={styles.openAppButtonText}>Open app</Text>
+            </Pressable>
+          </View>
         </View>
       ) : (
         <View style={styles.header}>
@@ -419,6 +429,7 @@ export function SharedRequestPage({ requestId }: SharedRequestPageProps) {
               begId={requestId}
               canCompose={false}
               promptSignIn
+              appearance="donor"
               onCountChange={setCommentCount}
             />
           ) : null}
@@ -472,6 +483,27 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 15,
     color: '#64748B',
+  },
+  openAppActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  openAppSecondary: {
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  openAppSecondaryText: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#1D4ED8',
   },
   openAppButton: {
     height: 34,

@@ -258,6 +258,43 @@ export function cancelOwnBeg(accessToken: string, begId: string): Promise<string
   return postBegAction(accessToken, `/api/begs/${encodeURIComponent(begId)}/cancel`);
 }
 
+export type FulfillReason = 'outside_help' | 'another_way' | 'partial' | 'other';
+
+/** POST /api/begs/:id/fulfill — stop donations and keep the raised amount for withdrawal. */
+export async function fulfillOwnBeg(
+  accessToken: string,
+  begId: string,
+  reason: FulfillReason,
+  note?: string
+): Promise<{ amountRaised: number }> {
+  const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}/fulfill`), {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ reason, note: note?.trim() || undefined }),
+  });
+
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+
+  const data = json as {
+    success?: boolean;
+    message?: string;
+    data?: { amountRaised?: number };
+  };
+  if (!res.ok || data.success !== true) {
+    throw new PlizApiError(data.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return { amountRaised: Math.round(Number(data.data?.amountRaised) || 0) };
+}
+
 /** POST /api/begs/:id/delete — owner soft-delete. Funded donations are marked for refund. */
 export function deleteOwnBeg(accessToken: string, begId: string): Promise<string> {
   return postBegAction(accessToken, `/api/begs/${encodeURIComponent(begId)}/delete`);
@@ -334,6 +371,8 @@ export type BegUpdateItem = {
   userId: string;
   body: string;
   createdAt: string;
+  /** True when moderation is holding the update before it is published. */
+  held?: boolean;
 };
 
 export async function getBegUpdates(begId: string, accessToken?: string | null): Promise<BegUpdateItem[]> {
@@ -421,7 +460,7 @@ export async function getTrustProgress(accessToken: string): Promise<TrustProgre
   return data.data.progress;
 }
 
-/** GET /api/begs/expiring — owner’s begs ending within ~1 hour (extend prompt). */
+/** GET /api/begs/expiring — owner’s begs ending within ~1 hour. */
 export type ExpiringBegApi = {
   id: string;
   description: string | null;
@@ -429,7 +468,6 @@ export type ExpiringBegApi = {
   expiresAt: string;
   amountRequested: number;
   amountRaised: number;
-  availableExtensions: { hours: number; label: string }[];
 };
 
 /**
@@ -462,62 +500,6 @@ export async function getExpiringBegs(accessToken: string): Promise<ExpiringBegA
   }
 
   return data.data?.begs ?? [];
-}
-
-/**
- * PUT /api/begs/:id/extend — longer visibility (owner only).
- */
-export async function extendBeg(
-  accessToken: string,
-  begId: string,
-  expiryHours: BegExpiryHours
-): Promise<{
-  beg: { id: string; expiryHours: number; expiresAt: string; status: string };
-  availableExtensions: { hours: number; label: string }[];
-}> {
-  const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}/extend`), {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify({ expiryHours }),
-  });
-
-  let json: unknown;
-  try {
-    json = await res.json();
-  } catch {
-    throw new PlizApiError('Invalid response from server', res.status);
-  }
-
-  const data = json as {
-    success?: boolean;
-    message?: string;
-    errors?: { field: string; message: string }[];
-    data?: {
-      beg: { id: string; expiryHours: number; expiresAt: string; status: string };
-      availableExtensions?: { hours: number; label: string }[];
-    };
-  };
-
-  if (!res.ok || data.success !== true) {
-    throw new PlizApiError(
-      data.message ?? `Request failed (${res.status})`,
-      res.status,
-      Array.isArray(data.errors) ? data.errors : []
-    );
-  }
-
-  if (!data.data?.beg) {
-    throw new PlizApiError('Unexpected response shape', res.status);
-  }
-
-  return {
-    beg: data.data.beg,
-    availableExtensions: data.data.availableExtensions ?? [],
-  };
 }
 
 /** Single item from GET /api/begs feed (matches backend IBegResponse JSON). */
@@ -561,6 +543,8 @@ export type BegFeedItem = {
   withdrawnAt?: string | null;
   expiresAt: string;
   createdAt: string;
+  /** Last time the owner saved an edit. Absent until they change the request. */
+  ownerEditedAt?: string | null;
   timeRemaining?: string;
   viewerDonation?: {
     totalAmount: number;
@@ -727,8 +711,14 @@ export function begFeedItemToActivityRequest(beg: BegFeedItem): ActivityRequest 
       ? 'After approval'
       : formatBegExpiresLabel(beg.expiresAt),
     status: mapBegStatusToActivityStatus(beg),
+    begStatus: beg.status,
+    approved: beg.approved === true,
+    isWithdrawn: beg.isWithdrawn === true,
+    expiresAt: beg.expiresAt,
     amount: Math.round(Number(beg.amountRequested) || 0),
+    amountRaised: Math.round(Number(beg.amountRaised) || 0),
     categoryId: apiCategorySlugToUiCategoryId(begCategorySlug(beg)),
+    categoryLabel: begCategoryLabel(beg),
     icon: categoryIconForBeg(beg),
   };
 }
@@ -1027,6 +1017,7 @@ export function begFeedItemToRequestDetail(beg: BegFeedItem): RequestDetail {
     messages: 0,
     approved: beg.approved,
     approvedAt: beg.approvedAt ?? null,
+    ownerEditedAt: beg.ownerEditedAt ?? null,
     canDonate,
     allowReshare: beg.allowReshare !== false,
     viewerDonation: beg.viewerDonation ?? null,
