@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,13 +11,14 @@ import { useCurrentUser } from '@/contexts/CurrentUserContext';
 import { getReactions, toggleReaction, type ReactionsPayload } from '@/lib/api/reactions';
 import { formatPlizApiErrorForUser } from '@/lib/api/types';
 import { withUnauthorizedRecovery } from '@/lib/auth/session-expired';
+import { REQUEST_REACTION_EMOJIS } from '@/lib/beg/request-reactions';
+import { queryKeys } from '@/lib/query/query-keys';
 
 const BLUE = '#2E8BEA';
 const TITLE = '#111827';
 const MUTED = '#6B7280';
 const BADGE_BORDER = '#2E8BEA';
 const BADGE_BG = '#EFF6FF';
-const REACTION_EMOJIS = ['👍', '❤️', '🙏', '🥳'];
 
 function formatNaira(amount: number) {
   return `₦${Math.round(amount).toLocaleString()}`;
@@ -35,8 +37,8 @@ export type DonationThankYouModalProps = {
   recipientName: string;
   /** When true, show “{name} will see your first name…”. When false, show anonymous copy. */
   showRecipientName: boolean;
-  /** Successful donation id. When present, emoji reactions are stored against the donation. */
-  donationId?: string | null;
+  /** Request these reactions are saved on, same as the request screen. */
+  begId?: string | null;
 };
 
 export function DonationThankYouModal({
@@ -45,10 +47,12 @@ export function DonationThankYouModal({
   amount,
   recipientName,
   showRecipientName,
-  donationId,
+  begId,
 }: DonationThankYouModalProps) {
   const insets = useSafeAreaInsets();
-  const { signOut } = useCurrentUser();
+  const queryClient = useQueryClient();
+  const { user, signOut } = useCurrentUser();
+  const canReact = Boolean(user);
   const [reactions, setReactions] = useState<ReactionsPayload | null>(null);
   const [reactionBusy, setReactionBusy] = useState<string | null>(null);
   const encouragementTarget = recipientEncouragementName(recipientName);
@@ -60,7 +64,7 @@ export function DonationThankYouModal({
   );
 
   useEffect(() => {
-    if (!visible || !donationId) {
+    if (!visible || !begId || !canReact) {
       setReactions(null);
       return;
     }
@@ -69,7 +73,7 @@ export function DonationThankYouModal({
     void (async () => {
       try {
         const data = await withUnauthorizedRecovery(signOut, (token) =>
-          getReactions(token, 'donation', donationId)
+          getReactions(token, 'beg', begId)
         );
         if (!cancelled) setReactions(data);
       } catch {
@@ -80,25 +84,26 @@ export function DonationThankYouModal({
     return () => {
       cancelled = true;
     };
-  }, [donationId, signOut, visible]);
+  }, [begId, canReact, signOut, visible]);
 
   const onToggleReaction = useCallback(
     async (emoji: string) => {
-      if (!donationId || reactionBusy) return;
+      if (!canReact || !begId || reactionBusy) return;
       setReactionBusy(emoji);
       try {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         const data = await withUnauthorizedRecovery(signOut, (token) =>
-          toggleReaction(token, 'donation', donationId, emoji)
+          toggleReaction(token, 'beg', begId, emoji)
         );
         setReactions(data);
+        queryClient.setQueryData(queryKeys.begReactions(begId), data);
       } catch (e) {
         Alert.alert('Could not react', formatPlizApiErrorForUser(e));
       } finally {
         setReactionBusy(null);
       }
     },
-    [donationId, reactionBusy, signOut]
+    [begId, canReact, queryClient, reactionBusy, signOut]
   );
 
   return (
@@ -144,30 +149,34 @@ export function DonationThankYouModal({
             <Text style={styles.differenceBadgeText}>You made a difference today</Text>
           </View>
 
-          <Text style={styles.encouragePrompt}>
-            Send {encouragementTarget} some encouragement
-          </Text>
+          {canReact ? (
+            <>
+              <Text style={styles.encouragePrompt}>
+                Send {encouragementTarget} some encouragement
+              </Text>
 
-          <View style={styles.reactionRow}>
-            {REACTION_EMOJIS.map((emoji) => (
-              <Pressable
-                key={emoji}
-                style={[
-                  styles.reactionBtn,
-                  reactions?.userReaction === emoji && styles.reactionBtnSelected,
-                  reactionBusy === emoji && styles.reactionBtnBusy,
-                ]}
-                onPress={() => void onToggleReaction(emoji)}
-                disabled={!donationId || Boolean(reactionBusy)}
-                accessibilityLabel={`React with ${emoji}`}
-                accessibilityRole="button"
-                accessibilityState={{ selected: reactions?.userReaction === emoji }}
-              >
-                <Text style={styles.reactionEmoji}>{emoji}</Text>
-                <Text style={styles.reactionCount}>{reactionCounts.get(emoji) ?? 0}</Text>
-              </Pressable>
-            ))}
-          </View>
+              <View style={styles.reactionRow}>
+                {REQUEST_REACTION_EMOJIS.map(({ emoji, label }) => (
+                  <Pressable
+                    key={emoji}
+                    style={[
+                      styles.reactionBtn,
+                      reactions?.userReaction === emoji && styles.reactionBtnSelected,
+                      reactionBusy === emoji && styles.reactionBtnBusy,
+                    ]}
+                    onPress={() => void onToggleReaction(emoji)}
+                    disabled={!begId || Boolean(reactionBusy)}
+                    accessibilityLabel={`React with ${label}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: reactions?.userReaction === emoji }}
+                  >
+                    <Text style={styles.reactionEmoji}>{emoji}</Text>
+                    <Text style={styles.reactionCount}>{reactionCounts.get(emoji) ?? 0}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : null}
 
           <Pressable
             onPress={onDone}

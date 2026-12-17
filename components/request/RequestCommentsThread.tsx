@@ -101,6 +101,63 @@ function wasEdited(comment: BegComment): boolean {
   return Number.isFinite(created) && Number.isFinite(updated) && updated - created > 2000;
 }
 
+function CommentSignInPrompt({ begId, style }: { begId: string; style?: object }) {
+  if (Platform.OS === 'web') {
+    return (
+      <Text style={[styles.signInPlain, style]}>
+        <Text
+          style={styles.signInLink}
+          onPress={() =>
+            router.push(
+              `/(auth)/login?next=${encodeURIComponent(`/request/${begId}?plz_share=1`)}` as import('expo-router').Href
+            )
+          }
+          accessibilityRole="link"
+        >
+          Log in
+        </Text>
+        {' or '}
+        <Text
+          style={styles.signInLink}
+          onPress={() =>
+            router.push(
+              `/(auth)/register?next=${encodeURIComponent(`/request/${begId}?plz_share=1`)}` as import('expo-router').Href
+            )
+          }
+          accessibilityRole="link"
+        >
+          sign up
+        </Text>
+        {' to comment on this request, or '}
+        <Text
+          style={styles.signInLink}
+          onPress={() => {
+            void Linking.openURL(begId ? `plz://request/${begId}?plz_share=1` : 'plz://');
+          }}
+          accessibilityRole="link"
+        >
+          open the app
+        </Text>
+        .
+      </Text>
+    );
+  }
+
+  return (
+    <Pressable
+      onPress={() =>
+        router.push(
+          `/(auth)/login?next=${encodeURIComponent(`/request/${begId}`)}` as import('expo-router').Href
+        )
+      }
+      accessibilityRole="button"
+      style={style}
+    >
+      <Text style={styles.signIn}>Sign in to comment on this request.</Text>
+    </Pressable>
+  );
+}
+
 export function RequestCommentsThread({
   begId,
   canCompose,
@@ -625,17 +682,7 @@ export function RequestCommentsThread({
               </View>
             </>
           ) : promptSignIn ? (
-            <Pressable
-              onPress={() =>
-                router.push(
-                  `/(auth)/login?next=${encodeURIComponent(`/request/${begId}`)}` as import('expo-router').Href
-                )
-              }
-              accessibilityRole="button"
-              style={styles.sheetSignIn}
-            >
-              <Text style={styles.signIn}>Sign in to comment on this request.</Text>
-            </Pressable>
+            <CommentSignInPrompt begId={begId} style={styles.sheetSignIn} />
           ) : null}
         </View>
         <ReportContentSheet
@@ -852,28 +899,7 @@ export function RequestCommentsThread({
           </View>
         </View>
       ) : promptSignIn ? (
-        Platform.OS === 'web' ? (
-          <Pressable
-            onPress={() => {
-              void Linking.openURL(begId ? `plz://request/${begId}` : 'plz://');
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Open the app to comment on this request"
-          >
-            <Text style={styles.signIn}>Open the app to comment on this request.</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={() =>
-              router.push(
-                `/(auth)/login?next=${encodeURIComponent(`/request/${begId}`)}` as import('expo-router').Href
-              )
-            }
-            accessibilityRole="button"
-          >
-            <Text style={styles.signIn}>Sign in to comment on this request.</Text>
-          </Pressable>
-        )
+        <CommentSignInPrompt begId={begId} />
       ) : null}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -1124,6 +1150,17 @@ const styles = StyleSheet.create({
     color: '#2E8BEA',
     fontSize: 14,
     fontWeight: '600',
+  },
+  signInPlain: {
+    color: '#64748B',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  signInLink: {
+    color: '#2E8BEA',
+    fontSize: 14,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
   ownerWrap: {
     marginTop: 0,

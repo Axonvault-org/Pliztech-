@@ -38,7 +38,7 @@ export function isBegWithdrawable(beg: WithdrawableBegFields): boolean {
     return false;
   }
   if (beg.status === 'withdrawn') return false;
-  return ['active', 'funded', 'expired'].includes(beg.status);
+  return ['active', 'funded', 'expired', 'fulfilled'].includes(beg.status);
 }
 
 /**

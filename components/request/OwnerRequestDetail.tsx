@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, type Href } from 'expo-router';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import CancelIcon from '@/assets/icons/owner-request/cancel.svg';
@@ -12,8 +12,8 @@ import FulfilledIcon from '@/assets/icons/owner-request/fulfilled.svg';
 import HistoryApprovedIcon from '@/assets/icons/owner-request/history-approved.svg';
 import HistoryCreatedIcon from '@/assets/icons/owner-request/history-created.svg';
 import HistoryDonationIcon from '@/assets/icons/owner-request/history-donation.svg';
-import LiveIcon from '@/assets/icons/owner-request/live.svg';
 import LockIcon from '@/assets/icons/owner-request/lock.svg';
+import LockOpenIcon from '@/assets/icons/owner-request/lock-open.svg';
 import AnonymousIcon from '@/assets/icons/owner-request/anonymous.svg';
 import PhotoIcon from '@/assets/icons/owner-request/photo.svg';
 import SeeAllIcon from '@/assets/icons/owner-request/see-all.svg';
@@ -22,6 +22,7 @@ import TestimonyIcon from '@/assets/icons/owner-request/testimony.svg';
 import ViewIcon from '@/assets/icons/owner-request/view.svg';
 import WalletIcon from '@/assets/icons/owner-request/wallet.svg';
 import { RequestCommentsThread } from '@/components/request/RequestCommentsThread';
+import { RequestUpdatesThread } from '@/components/request/RequestUpdatesThread';
 import { Text } from '@/components/Text';
 import { avatarColorFromSeed } from '@/contexts/CurrentUserContext';
 import { formatBegCreatedTimeAgo, setOwnBegReshare } from '@/lib/api/beg';
@@ -72,8 +73,7 @@ type OwnerRequestDetailProps = {
   onEdit: () => void;
   onCancel: () => void;
   onReshareChanged: (enabled: boolean) => void;
-  canWithdraw: boolean;
-  onWithdraw: () => void;
+  onFulfill: () => void;
   moderationMessage: string | null;
   moderationTone: 'pending' | 'rejected' | 'flagged' | null;
   evidence: BegEvidenceItem[];
@@ -103,8 +103,7 @@ export function OwnerRequestDetail({
   onEdit,
   onCancel,
   onReshareChanged,
-  canWithdraw,
-  onWithdraw,
+  onFulfill,
   moderationMessage,
   moderationTone,
   evidence,
@@ -119,30 +118,53 @@ export function OwnerRequestDetail({
   donorsLoading,
 }: OwnerRequestDetailProps) {
   const [commentCount, setCommentCount] = useState(0);
+  const [lastUpdateAt, setLastUpdateAt] = useState<string | null>(null);
+  const [updateComposerOpen, setUpdateComposerOpen] = useState(false);
   const [showAllDonors, setShowAllDonors] = useState(false);
   const [reshareOn, setReshareOn] = useState(request.allowReshare !== false);
   const resharePending = useRef<boolean | null>(null);
+  const withdrawn = request.isWithdrawn === true || request.begStatus === 'withdrawn';
+  const expired =
+    !withdrawn &&
+    request.begStatus !== 'funded' &&
+    (request.begStatus === 'expired' || request.timeRemaining === 'Expired');
+  const fulfilledEarly = request.begStatus === 'fulfilled';
   const closed =
     request.begStatus === 'funded' ||
+    fulfilledEarly ||
     request.begStatus === 'cancelled' ||
     request.begStatus === 'rejected' ||
-    request.begStatus === 'withdrawn' ||
-    request.isWithdrawn === true;
+    withdrawn;
   const live =
     request.approved === true &&
     !closed &&
-    request.timeRemaining !== 'Expired' &&
-    request.begStatus !== 'expired' &&
+    !expired &&
     request.begStatus !== 'flagged';
   const status = live
     ? { label: 'Active', bg: '#EAF3FE', color: BLUE }
-    : request.begStatus === 'funded'
-      ? { label: 'Funded', bg: '#D6F5E5', color: '#0B6B45' }
-      : request.isWithdrawn
-        ? { label: 'Withdrawn', bg: '#EDE9FE', color: '#6D28D9' }
-        : moderationTone === 'rejected' || request.begStatus === 'cancelled'
-          ? { label: request.begStatus === 'cancelled' ? 'Cancelled' : 'Rejected', bg: '#FDECEC', color: '#EF4444' }
-          : { label: moderationTone === 'flagged' ? 'In review' : 'Pending', bg: '#FEF3C7', color: '#B45309' };
+    : request.begStatus === 'funded' || fulfilledEarly
+      ? { label: fulfilledEarly ? 'Fulfilled' : 'Funded', bg: '#D6F5E5', color: '#0B6B45' }
+      : withdrawn
+        ? { label: 'Withdrawn early', bg: '#EDE9FE', color: '#6D28D9' }
+        : expired
+          ? { label: 'Expired', bg: '#F3F4F6', color: '#4B5563' }
+          : moderationTone === 'rejected' || request.begStatus === 'cancelled' || request.begStatus === 'rejected'
+            ? { label: request.begStatus === 'cancelled' ? 'Cancelled' : 'Rejected', bg: '#FDECEC', color: '#EF4444' }
+            : { label: moderationTone === 'flagged' || request.begStatus === 'flagged' ? 'In review' : 'Pending', bg: '#FEF3C7', color: '#B45309' };
+  const ended =
+    expired ||
+    withdrawn ||
+    fulfilledEarly ||
+    request.begStatus === 'funded' ||
+    request.begStatus === 'cancelled' ||
+    request.begStatus === 'rejected';
+  const closedNotice = request.begStatus === 'funded' || fulfilledEarly
+    ? 'This request is complete.'
+    : withdrawn
+      ? 'This request was withdrawn early.'
+      : expired
+        ? 'This request has expired.'
+        : null;
 
   useEffect(() => {
     if (resharePending.current == null || (request.allowReshare !== false) === resharePending.current) {
@@ -165,19 +187,38 @@ export function OwnerRequestDetail({
     if (stamps.length === 0) return null;
     return new Date(Math.min(...stamps)).toISOString();
   }, [donations]);
-  const testimonyOpen = request.begStatus === 'funded' || request.isWithdrawn === true;
+  const testimonyOpen =
+    request.begStatus === 'funded' ||
+    request.begStatus === 'withdrawn' ||
+    request.isWithdrawn === true;
+  const onLatestUpdate = useCallback((createdAt: string | null) => {
+    setLastUpdateAt(createdAt);
+  }, []);
   const history = [
     { key: 'created', title: 'Request created', at: request.createdAt, icon: <HistoryCreatedIcon />, bg: '#EAF3FE' },
+    ...(request.approved && lastUpdateAt
+      ? [{
+          key: 'updated',
+          title: 'Last update',
+          at: lastUpdateAt,
+          icon: <Ionicons name="create-outline" size={14} color="#B45309" />,
+          bg: '#FEF3C7',
+        }]
+      : []),
     ...(request.approved
       ? [{ key: 'approved', title: 'Approved by Plz', at: request.approvedAt ?? '', icon: <HistoryApprovedIcon />, bg: '#D6F5E5' }]
       : []),
     ...(firstDonationAt
       ? [{ key: 'donation', title: 'First donation received', at: firstDonationAt, icon: <HistoryDonationIcon />, bg: '#FDECEC' }]
       : []),
-  ];
+  ].sort((a, b) => {
+    const aTime = a.at ? new Date(a.at).getTime() : 0;
+    const bTime = b.at ? new Date(b.at).getTime() : 0;
+    return aTime - bTime;
+  });
 
   const onToggleReshare = async (enabled: boolean) => {
-    if (resharePending.current != null) return;
+    if (ended || resharePending.current != null) return;
     resharePending.current = enabled;
     setReshareOn(enabled);
     try {
@@ -200,23 +241,8 @@ export function OwnerRequestDetail({
   };
 
   const onMarkFulfilled = () => {
-    if (canWithdraw) {
-      Alert.alert(
-        'Mark as fulfilled?',
-        'This withdraws what you have received and closes the request, even if the target was not reached.',
-        [
-          { text: 'Not yet', style: 'cancel' },
-          { text: 'Continue', onPress: onWithdraw },
-        ]
-      );
-      return;
-    }
-    Alert.alert(
-      'Mark as fulfilled',
-      request.raised > 0
-        ? 'You can close this request once the amount you received is ready to withdraw.'
-        : 'You can mark this request as fulfilled after the first donation arrives. If no one has donated, cancel the request instead.'
-    );
+    if (ended) return;
+    onFulfill();
   };
 
   return (
@@ -240,10 +266,19 @@ export function OwnerRequestDetail({
         {request.fullDescription ? <Text style={styles.description}>{request.fullDescription}</Text> : null}
       </View>
 
-      {live ? (
-        <View style={styles.liveBanner}>
-          <LiveIcon />
-          <Text style={styles.liveText}>Your request is live. Everyone on Plz can see it and help.</Text>
+      {request.approved ? (
+        <RequestUpdatesThread
+          begId={request.id}
+          canPost={request.begStatus === 'active' && request.isWithdrawn !== true}
+          composerVisible={updateComposerOpen}
+          onCloseComposer={() => setUpdateComposerOpen(false)}
+          onLatestChange={onLatestUpdate}
+        />
+      ) : null}
+
+      {closedNotice ? (
+        <View style={[styles.liveBanner, styles.closedBanner]}>
+          <Text style={styles.closedBannerText}>{closedNotice}</Text>
         </View>
       ) : moderationMessage ? (
         <View
@@ -277,6 +312,16 @@ export function OwnerRequestDetail({
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Manage request</Text>
         <Text style={styles.cardHint}>Only you can see these options.</Text>
+        {request.approved ? (
+          <ManageRow
+            iconBg="#EAF3FE"
+            icon={<Ionicons name="megaphone-outline" size={20} color={BLUE} />}
+            title="Post an update"
+            detail="Share how this request is going."
+            onPress={() => setUpdateComposerOpen(true)}
+            disabled={ended || request.begStatus !== 'active'}
+          />
+        ) : null}
         {canShare ? (
           <ManageRow
             iconBg="#EAF3FE"
@@ -284,6 +329,7 @@ export function OwnerRequestDetail({
             title="Share request"
             detail="Reach more givers with your request link."
             onPress={onShare}
+            disabled={ended}
           />
         ) : null}
         {!closed && request.approved ? (
@@ -293,6 +339,7 @@ export function OwnerRequestDetail({
             title="Mark as fulfilled"
             detail="Your need has been met, even if the target wasn’t reached."
             onPress={onMarkFulfilled}
+            disabled={ended}
           />
         ) : null}
         {canCancel ? (
@@ -303,6 +350,7 @@ export function OwnerRequestDetail({
             titleColor="#EF4444"
             detail="Stop this request. This can’t be undone."
             onPress={onCancel}
+            disabled={ended}
           />
         ) : null}
         {canEdit ? (
@@ -312,14 +360,16 @@ export function OwnerRequestDetail({
             title="Edit request"
             detail="Update this request before it is approved."
             onPress={onEdit}
+            disabled={ended}
           />
         ) : null}
         {canToggleReshare ? (
           <Pressable
-            style={styles.manageRow}
+            style={[styles.manageRow, ended && styles.manageRowDisabled]}
             onPress={() => void onToggleReshare(!reshareOn)}
+            disabled={ended}
             accessibilityRole="switch"
-            accessibilityState={{ checked: reshareOn }}
+            accessibilityState={{ checked: reshareOn, disabled: ended }}
           >
             <View style={[styles.manageIcon, { backgroundColor: '#EAF3FE' }]}>
               <ShareIcon />
@@ -331,6 +381,7 @@ export function OwnerRequestDetail({
             <Switch
               value={reshareOn}
               onValueChange={(value) => void onToggleReshare(value)}
+              disabled={ended}
               trackColor={{ false: '#94A3B8', true: BLUE }}
               thumbColor="#FFFFFF"
               ios_backgroundColor="#94A3B8"
@@ -514,7 +565,7 @@ export function OwnerRequestDetail({
         accessibilityRole={testimonyOpen ? 'button' : 'text'}
       >
         <View style={styles.testimonyIcon}>
-          <LockIcon />
+          {testimonyOpen ? <LockOpenIcon /> : <LockIcon />}
         </View>
         <View style={styles.testimonyCopy}>
           <Text style={styles.testimonyTitle}>
@@ -558,6 +609,7 @@ function ManageRow({
   titleColor = NAVY,
   detail,
   onPress,
+  disabled = false,
 }: {
   iconBg: string;
   icon: ReactNode;
@@ -565,9 +617,16 @@ function ManageRow({
   titleColor?: string;
   detail: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   return (
-    <Pressable style={styles.manageRow} onPress={onPress} accessibilityRole="button">
+    <Pressable
+      style={[styles.manageRow, disabled && styles.manageRowDisabled]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+    >
       <View style={[styles.manageIcon, { backgroundColor: iconBg }]}>{icon}</View>
       <View style={styles.manageCopy}>
         <Text style={[styles.manageTitle, { color: titleColor }]}>{title}</Text>
@@ -675,6 +734,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFEDD5',
     borderColor: '#FDBA74',
   },
+  closedBanner: {
+    backgroundColor: '#F3F4F6',
+    borderColor: '#E5E7EB',
+  },
+  closedBannerText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: '#374151',
+  },
   liveText: {
     flex: 1,
     fontSize: 13,
@@ -752,6 +822,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: LINE,
     paddingVertical: 14,
+  },
+  manageRowDisabled: {
+    opacity: 0.4,
   },
   manageIcon: {
     width: 40,

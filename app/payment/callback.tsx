@@ -85,6 +85,7 @@ export default function PaymentCallbackScreen() {
     amount: number;
     recipientName: string;
     showRecipientName: boolean;
+    begId?: string;
     donationId?: string;
   } | null>(null);
   const [retryState, setRetryState] = useState<{
@@ -101,6 +102,7 @@ export default function PaymentCallbackScreen() {
       amount: number;
       recipientName: string;
       showRecipientName: boolean;
+      begId?: string;
       donationId?: string;
     } | null;
   } | null>(null);
@@ -130,6 +132,7 @@ export default function PaymentCallbackScreen() {
             amount: pending.amount,
             recipientName: pending.recipientName,
             showRecipientName: pending.showRecipientName,
+            begId: pending.begId,
             donationId: pending.donationId,
           }
         : typeof result.data?.amount === 'number'
@@ -137,6 +140,7 @@ export default function PaymentCallbackScreen() {
               amount: result.data.amount,
               recipientName: 'the recipient',
               showRecipientName: false,
+              begId: verifiedBegId ?? undefined,
             }
           : null;
       if (result.data?.guest_consent_pending) {
@@ -444,7 +448,7 @@ export default function PaymentCallbackScreen() {
         amount={thankYouSheet?.amount ?? 0}
         recipientName={thankYouSheet?.recipientName ?? ''}
         showRecipientName={thankYouSheet?.showRecipientName ?? true}
-        donationId={thankYouSheet?.donationId}
+        begId={thankYouSheet?.begId ?? begId}
         onDone={onThankYouDone}
       />
 

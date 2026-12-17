@@ -1,4 +1,4 @@
-import { Platform, Share } from 'react-native';
+import { Alert, Platform, Share } from 'react-native';
 
 const BLOCKED_STATUSES = new Set(['deleted', 'cancelled', 'rejected']);
 
@@ -41,5 +41,23 @@ export function canUserShareRequest(input: {
 export async function shareRequestLink(title: string, requestId: string): Promise<void> {
   const message = requestShareMessage(title, requestId);
   const url = requestPublicUrl(requestId);
-  await Share.share(Platform.OS === 'ios' ? { message, url } : { message });
+  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.share !== 'function') {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      Alert.alert('Link copied', 'The request link is on your clipboard.');
+      return;
+    }
+  }
+  try {
+    await Share.share(Platform.OS === 'web' ? { message, url, title: title.trim() || 'Request on Plz' } : { message });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : '';
+    if (/abort|cancel|dismiss/i.test(detail)) return;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      Alert.alert('Link copied', 'The request link is on your clipboard.');
+      return;
+    }
+    throw error;
+  }
 }

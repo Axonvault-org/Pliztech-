@@ -3,7 +3,6 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -18,10 +17,8 @@ import { Screen } from '@/components/Screen';
 import { useCurrentUser } from '@/contexts/CurrentUserContext';
 import {
   formatBegExpiresLabel,
-  extendBeg,
   getExpiringBegs,
   getMyBegs,
-  type BegExpiryHours,
   type BegFeedItem,
   type ExpiringBegApi,
 } from '@/lib/api/beg';
@@ -55,17 +52,16 @@ const ICON_MAP: Record<NotificationListItem['icon'], keyof typeof Ionicons.glyph
   gift: 'gift-outline',
 };
 
-function ExpiringBegAlertCard({
-  beg,
-  onExtend,
-}: {
-  beg: ExpiringBegApi;
-  onExtend: () => void;
-}) {
+function ExpiringBegAlertCard({ beg }: { beg: ExpiringBegApi }) {
   const ends = formatBegExpiresLabel(beg.expiresAt);
   const preview = (beg.description ?? 'Your request').trim().slice(0, 72);
   return (
-    <View style={styles.alertCard}>
+    <Pressable
+      style={styles.alertCard}
+      onPress={() => void navigateToBegDetailOrPastOverlay(beg.id)}
+      accessibilityRole="button"
+      accessibilityLabel="Open request ending soon"
+    >
       <View style={styles.alertIconWrap}>
         <Ionicons name="hourglass-outline" size={22} color="#EA580C" />
       </View>
@@ -76,16 +72,8 @@ function ExpiringBegAlertCard({
           {beg.description && beg.description.length > 72 ? '…' : ''}
         </Text>
         <Text style={styles.alertMeta}>{ends === 'Expired' ? 'Expired' : `Time left: ${ends}`}</Text>
-        <Pressable
-          style={styles.extendBtn}
-          onPress={onExtend}
-          accessibilityRole="button"
-          accessibilityLabel="Extend request"
-        >
-          <Text style={styles.extendBtnLabel}>Extend</Text>
-        </Pressable>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -215,41 +203,6 @@ export default function NotificationsScreen() {
     [signOut]
   );
 
-  const promptExtendBeg = useCallback(
-    (beg: ExpiringBegApi) => {
-      const opts = beg.availableExtensions;
-      if (!opts.length) {
-        Alert.alert(
-          'Cannot extend',
-          'No extension options are available. You may already be on the longest duration.'
-        );
-        return;
-      }
-      const buttons = opts.slice(0, 3).map((o) => ({
-        text: `Extend to ${o.label}`,
-        onPress: () => {
-          void (async () => {
-            try {
-              const token = await getAccessToken();
-              if (!token) return;
-              await extendBeg(token, beg.id, o.hours as BegExpiryHours);
-              Alert.alert('Extended', 'Your request will stay visible longer.');
-              await loadNotifications({ background: true });
-            } catch (err) {
-              Alert.alert('Could not extend', formatPlizApiErrorForUser(err));
-            }
-          })();
-        },
-      }));
-      Alert.alert(
-        'Extend request',
-        'Choose how much longer your request should stay live in the community.',
-        [...buttons, { text: 'Cancel', style: 'cancel' as const }]
-      );
-    },
-    [loadNotifications]
-  );
-
   const listHeader = useMemo(() => {
     if (expiringBegs.length === 0 && expiredBegs.length === 0) return null;
     return (
@@ -258,7 +211,7 @@ export default function NotificationsScreen() {
           <>
             <Text style={styles.sectionTitle}>Ending soon</Text>
             {expiringBegs.map((b) => (
-              <ExpiringBegAlertCard key={b.id} beg={b} onExtend={() => promptExtendBeg(b)} />
+              <ExpiringBegAlertCard key={b.id} beg={b} />
             ))}
           </>
         ) : null}
@@ -272,7 +225,7 @@ export default function NotificationsScreen() {
         ) : null}
       </View>
     );
-  }, [expiringBegs, expiredBegs, promptExtendBeg]);
+  }, [expiringBegs, expiredBegs]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -494,19 +447,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#78716C',
     marginTop: 6,
-  },
-  extendBtn: {
-    alignSelf: 'flex-start',
-    marginTop: 10,
-    backgroundColor: ACCENT_BLUE,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-  },
-  extendBtnLabel: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
   },
   listContent: {
     paddingBottom: 32,

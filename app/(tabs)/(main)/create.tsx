@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
@@ -208,8 +208,12 @@ export default function CreateScreen() {
   const { unreadCount } = useUnreadNotificationCount();
   const profilePicture = useProfilePictureQuery(signOut).data ?? null;
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ editId?: string | string[] }>();
-  const editId = typeof params.editId === 'string' ? params.editId : params.editId?.[0];
+  const flowParams = useLocalSearchParams<{
+    editId?: string | string[];
+    amountRequested?: string | string[];
+    profileCompleted?: string | string[];
+  }>();
+  const editId = typeof flowParams.editId === 'string' ? flowParams.editId : flowParams.editId?.[0];
   const isEdit = Boolean(editId);
   const [editLoading, setEditLoading] = useState(isEdit);
   const anonymousModeEnabled = user?.profile?.isAnonymous ?? false;
@@ -225,6 +229,7 @@ export default function CreateScreen() {
   const [pendingSubmit, setPendingSubmit] = useState<CreateRequestFormData | null>(null);
   const [evidenceFiles, setEvidenceFiles] = useState<EvidenceUploadFile[]>([]);
   const [titleFocused, setTitleFocused] = useState(false);
+  const [profileCompletedNotice, setProfileCompletedNotice] = useState(false);
   const [liveSuccess, setLiveSuccess] = useState<{
     requestId: string;
     amount: number;
@@ -1070,6 +1075,18 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     lineHeight: 21,
     color: 'rgba(255,255,255,0.92)',
+  },
+  profileNotice: {
+    marginTop: 16,
+    borderRadius: 14,
+    backgroundColor: COLORS.selected,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  profileNoticeText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.heading,
   },
   stepRow: {
     flexDirection: 'row',
