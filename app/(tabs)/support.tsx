@@ -31,6 +31,21 @@ export default function HelpCenterScreen() {
           <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
         </Pressable>
 
+        <Pressable
+          style={styles.reportCard}
+          onPress={() => router.push('/(tabs)/admin-messages' as import('expo-router').Href)}
+          accessibilityRole="button"
+        >
+          <View style={styles.reportIcon}>
+            <Ionicons name="chatbubbles-outline" size={22} color="#355C7D" />
+          </View>
+          <View style={styles.reportCopy}>
+            <Text style={styles.reportTitle}>Support messages</Text>
+            <Text style={styles.reportSubtitle}>Direct chats and announcements from Plz</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+        </Pressable>
+
         <SupportContactCard />
 
         <View style={styles.faqHeader}>

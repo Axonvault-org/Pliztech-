@@ -3,6 +3,7 @@ import {
   getRefreshCookieCsrfToken,
   isWebAuthEnvironment,
 } from '@/lib/auth/web-auth';
+import { deviceModelHeaders } from '@/lib/device/model-name';
 
 import {
   type LoginRequestBody,
@@ -345,6 +346,7 @@ export async function login(body: LoginRequestBody): Promise<LoginSuccessData> {
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...deviceModelHeaders(),
     },
     body: JSON.stringify({
       email: body.email.trim(),
@@ -392,6 +394,7 @@ export async function loginWithGoogle(idToken: string): Promise<OAuthLoginSucces
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...deviceModelHeaders(),
     },
     body: JSON.stringify({ idToken: idToken.trim() }),
     credentials: isWebAuthEnvironment() ? 'include' : 'omit',
@@ -440,6 +443,7 @@ export async function loginWithApple(body: {
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...deviceModelHeaders(),
     },
     body: JSON.stringify(payload),
     credentials: isWebAuthEnvironment() ? 'include' : 'omit',
@@ -491,6 +495,7 @@ export async function refreshAccessToken(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
+    ...deviceModelHeaders(),
   };
   if (useCookie && !rt) {
     const csrfToken = getRefreshCookieCsrfToken();

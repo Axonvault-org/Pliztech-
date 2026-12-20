@@ -47,13 +47,17 @@ export function ProfileRow({
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
       {showToggle ? (
-        <Switch
-          value={toggleValue}
-          onValueChange={onToggleChange}
-          disabled={disabled}
-          trackColor={{ false: '#E5E7EB', true: '#93C5FD' }}
-          thumbColor="#FFFFFF"
-        />
+        <View style={styles.switchWrap}>
+          <Switch
+            value={toggleValue}
+            onValueChange={onToggleChange}
+            disabled={disabled}
+            trackColor={{ false: '#94A3B8', true: '#2E8BEA' }}
+            thumbColor="#FFFFFF"
+            ios_backgroundColor="#94A3B8"
+            style={styles.switch}
+          />
+        </View>
       ) : showArrow ? (
         <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
       ) : null}
@@ -124,5 +128,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#6B7280',
     marginTop: 2,
+    paddingRight: 4,
+  },
+  switchWrap: {
+    marginLeft: 12,
+    justifyContent: 'center',
+  },
+  switch: {
+    transform: [{ scaleX: 0.82 }, { scaleY: 0.82 }],
   },
 });

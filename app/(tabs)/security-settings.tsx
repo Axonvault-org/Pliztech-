@@ -1,16 +1,24 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Alert, ActivityIndicator, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { Text } from '@/components/Text';
 
 import { AppHeaderTitleRow } from '@/components/layout/AppHeaderTitleRow';
 import { Screen } from '@/components/Screen';
-import { logoutOtherSessions } from '@/lib/api/sessions';
+import { getActiveSessions, logoutOtherSessions, type ActiveSession } from '@/lib/api/sessions';
 import { getTransactionPinStatus } from '@/lib/api/transaction-pin';
 import { formatPlizApiErrorForUser } from '@/lib/api/types';
-import { getAccessToken } from '@/lib/auth/access-token';
+import { getAccessToken, getRefreshToken } from '@/lib/auth/access-token';
+import { deviceModelName } from '@/lib/device/model-name';
+import {
+  disableBiometricLogin,
+  enableBiometricLogin,
+  getBiometricAvailability,
+  isBiometricLoginEnabled,
+  syncBiometricRefreshToken,
+} from '@/lib/auth/biometric';
 import { withUnauthorizedRecovery } from '@/lib/auth/session-expired';
 import { useCurrentUser } from '@/contexts/CurrentUserContext';
 
@@ -20,23 +28,6 @@ const WARNING_ORANGE = '#F59E0B';
 const BORDER_GRAY = '#E5E7EB';
 const ICON_BG = '#DBEAFE';
 const SECTION_TITLE = '#6B7280';
-
-function SecurityBanner() {
-  return (
-    <View style={styles.securityBanner}>
-      <View style={styles.shieldIcon}>
-        <Ionicons name="shield-checkmark" size={24} color="#FFFFFF" />
-      </View>
-      <View style={styles.bannerText}>
-        <View style={styles.bannerTitleRow}>
-          <Text style={styles.bannerTitle}>Good Security</Text>
-          <View style={styles.statusDot} />
-        </View>
-        <Text style={styles.bannerSubtitle}>Your account is well protected</Text>
-      </View>
-    </View>
-  );
-}
 
 function SecuritySection({
   title,
@@ -113,8 +104,9 @@ function SecurityRow({
           value={toggleValue}
           onValueChange={onToggleChange}
           disabled={disabled}
-          trackColor={{ false: '#E5E7EB', true: ACCENT_BLUE }}
+          trackColor={{ false: '#94A3B8', true: ACCENT_BLUE }}
           thumbColor="#FFFFFF"
+          ios_backgroundColor="#94A3B8"
         />
       ) : onPress ? (
         <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
@@ -158,15 +150,112 @@ function SecurityTipsBanner() {
   );
 }
 
+const GENERIC_DEVICES = new Set(['mobile', 'tablet', 'desktop', 'unknown']);
+
+function namedDevice(value: string | null | undefined): string | null {
+  const name = value?.trim() ?? '';
+  if (!name || GENERIC_DEVICES.has(name.toLowerCase())) return null;
+  return name;
+}
+
+function sessionTitle(session: ActiveSession): string {
+  const stored = namedDevice(session.device);
+  if (session.isCurrent) return stored || deviceModelName() || 'This device';
+  if (stored) return stored;
+  const os = session.os && session.os !== 'Unknown' ? session.os : '';
+  const device = session.device && session.device !== 'Unknown' ? session.device : '';
+  const browser = session.browser && session.browser !== 'Unknown' ? session.browser : '';
+  if (device === 'Mobile' || device === 'Tablet') {
+    return [os || device, browser].filter(Boolean).join(' · ') || 'Other device';
+  }
+  return [browser, os].filter(Boolean).join(' on ') || 'Other device';
+}
+
+function sessionPlace(session: ActiveSession): string {
+  const city = session.city?.trim();
+  const country = session.country?.trim();
+  if (city && country) return `${city}, ${country}`;
+  if (country) return country;
+  if (city) return city;
+  return 'Location unavailable';
+}
+
+function sessionWhen(lastActive: string): string {
+  const then = Date.parse(lastActive);
+  if (!Number.isFinite(then)) return 'Active';
+  const minutes = Math.max(0, Math.round((Date.now() - then) / 60000));
+  if (minutes < 2) return 'Active now';
+  if (minutes < 60) return `Active ${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `Active ${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return `Active ${days}d ago`;
+}
+
+function sessionIcon(session: ActiveSession): keyof typeof Ionicons.glyphMap {
+  const name = `${session.device ?? ''}`.toLowerCase();
+  if (session.device === 'Tablet' || name.includes('ipad') || name.includes('tablet')) {
+    return 'tablet-portrait-outline';
+  }
+  if (
+    session.os === 'iOS' ||
+    session.os === 'Android' ||
+    session.device === 'Mobile' ||
+    name.includes('iphone') ||
+    name.includes('pixel') ||
+    name.includes('galaxy')
+  ) {
+    return 'phone-portrait-outline';
+  }
+  return 'laptop-outline';
+}
+
 export default function SecuritySettingsScreen() {
   const { signOut } = useCurrentUser();
   const [loggingOutOthers, setLoggingOutOthers] = useState(false);
   const [hasTransactionPin, setHasTransactionPin] = useState(false);
+  const [sessions, setSessions] = useState<ActiveSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [biometricOn, setBiometricOn] = useState(false);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+  const [biometricLabel, setBiometricLabel] = useState('biometrics');
+
+  const loadSessions = useCallback(async () => {
+    const token = await getAccessToken();
+    if (!token) {
+      setSessions([]);
+      setSessionsLoading(false);
+      return;
+    }
+    try {
+      const list = await withUnauthorizedRecovery(signOut, (nextToken) =>
+        getActiveSessions(nextToken)
+      );
+      const current = list.filter((session) => session.isCurrent);
+      const others = list.filter((session) => !session.isCurrent);
+      setSessions([...current, ...others]);
+      setSessionsError(null);
+    } catch (e) {
+      setSessionsError(formatPlizApiErrorForUser(e));
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, [signOut]);
 
   useFocusEffect(
     useCallback(() => {
       void (async () => {
         const token = await getAccessToken();
+        if (Platform.OS !== 'web') {
+          const [enabled, availability] = await Promise.all([
+            isBiometricLoginEnabled(),
+            getBiometricAvailability(),
+          ]);
+          setBiometricOn(enabled);
+          setBiometricAvailable(availability.available);
+          setBiometricLabel(availability.label);
+        }
         if (!token) return;
         try {
           const status = await getTransactionPinStatus(token);
@@ -175,8 +264,30 @@ export default function SecuritySettingsScreen() {
           setHasTransactionPin(false);
         }
       })();
-    }, [])
+      setSessionsLoading(true);
+      void loadSessions();
+    }, [loadSessions])
   );
+
+  const handleBiometricToggle = (next: boolean) => {
+    setBiometricOn(next);
+    void (async () => {
+      if (next) {
+        const result = await enableBiometricLogin();
+        if (!result.ok) {
+          setBiometricOn(false);
+          if (result.message) Alert.alert('Biometric login', result.message);
+          return;
+        }
+        const refreshToken = await getRefreshToken();
+        if (refreshToken) await syncBiometricRefreshToken(refreshToken);
+        setBiometricOn(true);
+        return;
+      }
+      await disableBiometricLogin();
+      setBiometricOn(false);
+    })();
+  };
 
   const handleChangePassword = () => {
     router.push('/(tabs)/change-password');
@@ -207,6 +318,7 @@ export default function SecuritySettingsScreen() {
                       } ended.`
                     : 'No other active sessions were found.'
                 );
+                await loadSessions();
               } catch (e) {
                 Alert.alert('Could not log out devices', formatPlizApiErrorForUser(e));
               } finally {
@@ -222,8 +334,6 @@ export default function SecuritySettingsScreen() {
   return (
     <Screen backgroundColor="#F9FAFB" scrollable>
       <AppHeaderTitleRow title="Security Settings" />
-
-      <SecurityBanner />
 
       <SecuritySection title="Password & Authentication">
         <SecurityRow
@@ -242,19 +352,24 @@ export default function SecuritySettingsScreen() {
           toggleValue={false}
           onToggleChange={undefined}
           disabled
-          isLast={false}
+          isLast={Platform.OS === 'web'}
         />
-        <SecurityRow
-          icon="finger-print"
-          title="Biometric Login"
-          subtitle="Use fingerprint or face ID"
-          badge="Coming soon"
-          showToggle
-          toggleValue={false}
-          onToggleChange={undefined}
-          disabled
-          isLast
-        />
+        {Platform.OS === 'web' ? null : (
+          <SecurityRow
+            icon="finger-print"
+            title="Biometric Login"
+            subtitle={
+              biometricAvailable
+                ? `Use ${biometricLabel} to unlock the app`
+                : 'Set up fingerprint or face unlock on this phone'
+            }
+            showToggle
+            toggleValue={biometricOn}
+            onToggleChange={handleBiometricToggle}
+            disabled={!biometricAvailable && !biometricOn}
+            isLast
+          />
+        )}
       </SecuritySection>
 
       <SecuritySection title="Transaction Security">
@@ -273,14 +388,25 @@ export default function SecuritySettingsScreen() {
       </SecuritySection>
 
       <SecuritySection title="Active Sessions">
-        <SecurityRow
-          icon="phone-portrait"
-          title="This Device"
-          subtitle="Abuja, Nigeria • Active now"
-          badge="Current"
-          iconBgColor={SECURITY_GREEN}
-          isLast={false}
-        />
+        {sessionsLoading && sessions.length === 0 ? (
+          <View style={styles.sessionsStatus}>
+            <ActivityIndicator color={ACCENT_BLUE} />
+          </View>
+        ) : sessionsError && sessions.length === 0 ? (
+          <Text style={styles.sessionsStatusText}>{sessionsError}</Text>
+        ) : (
+          sessions.map((session) => (
+            <SecurityRow
+              key={session.id}
+              icon={sessionIcon(session)}
+              title={sessionTitle(session)}
+              subtitle={`${sessionPlace(session)} • ${sessionWhen(session.lastActive)}`}
+              badge={session.isCurrent ? 'Current' : undefined}
+              iconBgColor={session.isCurrent ? SECURITY_GREEN : ICON_BG}
+              isLast={false}
+            />
+          ))
+        )}
         <Pressable
           style={({ pressed }) => [
             styles.logoutLink,
@@ -307,49 +433,6 @@ export default function SecuritySettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  securityBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#DCFCE7',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 24,
-    borderWidth: 1,
-    borderColor: '#BBF7D0',
-  },
-  shieldIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: SECURITY_GREEN,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  bannerText: {
-    flex: 1,
-  },
-  bannerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  bannerTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#166534',
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: SECURITY_GREEN,
-  },
-  bannerSubtitle: {
-    fontSize: 14,
-    color: '#15803D',
-  },
   section: {
     marginBottom: 20,
   },
@@ -439,6 +522,16 @@ const styles = StyleSheet.create({
   },
   logoutLink: {
     paddingVertical: 14,
+  },
+  sessionsStatus: {
+    paddingVertical: 18,
+    alignItems: 'center',
+  },
+  sessionsStatusText: {
+    paddingVertical: 16,
+    paddingHorizontal: 4,
+    fontSize: 13,
+    color: '#6B7280',
   },
   logoutLinkDisabled: {
     opacity: 0.88,

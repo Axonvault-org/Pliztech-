@@ -13,7 +13,8 @@ import {
   logout as logoutApi,
 } from '@/lib/api/auth';
 import { PlizApiError, type MeUser } from '@/lib/api/types';
-import { clearTokens, getAccessToken } from '@/lib/auth/access-token';
+import { clearTokens, getAccessToken, getRefreshToken } from '@/lib/auth/access-token';
+import { isBiometricLoginEnabled, syncBiometricRefreshToken } from '@/lib/auth/biometric';
 import { tryRefreshAccessToken } from '@/lib/auth/refresh-session';
 import { isWebAuthEnvironment } from '@/lib/auth/web-auth';
 import {
@@ -157,18 +158,24 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
 
     signOutInFlight.current = (async () => {
       const token = await getAccessToken();
-      try {
-        if (token) {
-          await logoutApi(token);
-        } else if (isWebAuthEnvironment()) {
-          await invalidateRefreshCookie();
-        }
-      } catch {
-        if (isWebAuthEnvironment()) {
-          try {
+      const keepSessionForBiometric = await isBiometricLoginEnabled();
+      if (keepSessionForBiometric) {
+        const refreshToken = await getRefreshToken();
+        if (refreshToken) await syncBiometricRefreshToken(refreshToken);
+      } else {
+        try {
+          if (token) {
+            await logoutApi(token);
+          } else if (isWebAuthEnvironment()) {
             await invalidateRefreshCookie();
-          } catch {
-            /* ignore */
+          }
+        } catch {
+          if (isWebAuthEnvironment()) {
+            try {
+              await invalidateRefreshCookie();
+            } catch {
+              /* ignore */
+            }
           }
         }
       }

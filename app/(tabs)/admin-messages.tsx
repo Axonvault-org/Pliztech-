@@ -417,8 +417,8 @@ function SegmentedInboxTabs({
   onFilterSelect,
   onClearFilter,
   chatFilter,
-  chatsUnreadCount,
-  announcementsUnreadCount,
+  chatsCount,
+  announcementsCount,
 }: {
   active: InboxFilter;
   onChange: (next: InboxFilter) => void;
@@ -428,8 +428,8 @@ function SegmentedInboxTabs({
   onFilterSelect: (filter: ChatListFilter) => void;
   onClearFilter: () => void;
   chatFilter: ChatListFilter;
-  chatsUnreadCount: number;
-  announcementsUnreadCount: number;
+  chatsCount: number;
+  announcementsCount: number;
 }) {
   const filterButtonRef = useRef<View>(null);
   const { width: windowWidth } = useWindowDimensions();
@@ -504,7 +504,7 @@ function SegmentedInboxTabs({
           <Text style={[styles.segmentLabel, active === 'chats' && styles.segmentLabelActive]}>Chats</Text>
           <View style={[styles.segmentCount, active === 'chats' ? styles.segmentCountOn : styles.segmentCountOff]}>
             <Text style={[styles.segmentCountText, active === 'chats' && styles.segmentCountTextOn]}>
-              {chatsUnreadCount}
+              {chatsCount}
             </Text>
           </View>
         </Pressable>
@@ -530,7 +530,7 @@ function SegmentedInboxTabs({
             <Text
               style={[styles.segmentCountText, active === 'announcements' && styles.segmentCountTextOn]}
             >
-              {announcementsUnreadCount}
+              {announcementsCount}
             </Text>
           </View>
         </Pressable>
@@ -944,14 +944,17 @@ export function AdminMessagesScreen({
     }
   }, [messages, messagesLoading]);
 
-  const inboxItems = useMemo((): InboxItem[] => {
-    const visibleChats = chats.filter((chat) => {
+  const visibleChats = useMemo(() => {
+    return chats.filter((chat) => {
       const isClosed = chat.status.toLowerCase() === 'closed';
       if (chatListFilter === 'closed') return isClosed;
       if (chatListFilter === 'all') return true;
       if (chatListFilter === 'unread') return !isClosed && (chat.unreadCount ?? 0) > 0;
       return !isClosed;
     });
+  }, [chatListFilter, chats]);
+
+  const inboxItems = useMemo((): InboxItem[] => {
     const chatItems: InboxItem[] = visibleChats.map((chat) => ({
       kind: 'chat',
       chat,
@@ -965,7 +968,7 @@ export function AdminMessagesScreen({
 
     const items = filter === 'chats' ? chatItems : broadcastItems;
     return items.sort((a, b) => b.sortAt - a.sortAt);
-  }, [broadcasts, chatListFilter, chats, filter]);
+  }, [broadcasts, filter, visibleChats]);
   const unreadChatConversations = chats.filter((chat) => (chat.unreadCount ?? 0) > 0).length;
   const unreadBroadcastCount = broadcasts.filter((broadcast) => broadcast.isUnread).length;
   const totalUnreadMessageCount = useMemo(
@@ -1907,8 +1910,8 @@ export function AdminMessagesScreen({
           setFilterDropdownOpen(false);
         }}
         chatFilter={chatListFilter}
-        chatsUnreadCount={unreadChatConversations}
-        announcementsUnreadCount={unreadBroadcastCount}
+        chatsCount={visibleChats.length}
+        announcementsCount={broadcasts.length}
       />
     </View>
   );
