@@ -7,6 +7,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
 import { SupportChatSocketBridge } from '@/components/SupportChatSocketBridge';
+import { AppUpdateGate } from '@/components/app-update/AppUpdateGate';
+import { BiometricGate } from '@/components/auth/BiometricGate';
 import { CurrentUserProvider } from '@/contexts/CurrentUserContext';
 import { QueryProvider } from '@/providers/QueryProvider';
 
@@ -29,6 +31,8 @@ export default function RootLayout() {
         <CurrentUserProvider>
           <SupportChatSocketBridge />
           <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+            <AppUpdateGate>
+            <BiometricGate>
             <Stack>
               <Stack.Screen name="index" options={{ headerShown: false }} />
               <Stack.Screen name="splash" options={{ headerShown: false }} />
@@ -39,6 +43,8 @@ export default function RootLayout() {
               <Stack.Screen name="payment" options={{ headerShown: false }} />
               <Stack.Screen name="handoff" options={{ headerShown: false }} />
             </Stack>
+            </BiometricGate>
+            </AppUpdateGate>
             <StatusBar style="auto" />
           </ThemeProvider>
         </CurrentUserProvider>

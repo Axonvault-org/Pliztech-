@@ -9,8 +9,10 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { getNotificationPreferences } from '@/lib/api/notification-preferences';
 import { registerPushToken, unregisterPushToken } from '@/lib/api/push-token';
+import { queryKeys } from '@/lib/query/query-keys';
 import { invalidateSupportFromPushData } from '@/lib/realtime/support-chat-invalidate';
 import { navigateFromPushNotificationData } from '@/lib/navigation/push-notification-navigation';
+import { setAppIconBadge } from '@/lib/notifications/app-icon-badge';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -80,6 +82,7 @@ export function getLastRegisteredPushToken(): string | null {
 }
 
 export async function clearRegisteredPushTokenOnLogout(): Promise<void> {
+  await setAppIconBadge(0);
   if (!lastRegisteredToken) return;
   try {
     await unregisterPushToken(lastRegisteredToken);
@@ -94,6 +97,7 @@ async function ensureAndroidChannel(): Promise<void> {
     await Notifications.setNotificationChannelAsync('default', {
       name: 'Plz notifications',
       importance: Notifications.AndroidImportance.HIGH,
+      showBadge: true,
     });
   }
 }
@@ -109,11 +113,18 @@ async function resolveExpoPushToken(): Promise<string | null> {
     return null;
   }
 
-  const { status: existing } = await Notifications.getPermissionsAsync();
-  let finalStatus = existing;
-  if (existing !== 'granted') {
-    const { status } = await Notifications.requestPermissionsAsync();
-    finalStatus = status;
+  const current = await Notifications.getPermissionsAsync();
+  let finalStatus = current.status;
+  const badgeMissing = Platform.OS === 'ios' && current.ios?.allowsBadge === false;
+  if (current.status !== 'granted' || badgeMissing) {
+    const requested = await Notifications.requestPermissionsAsync({
+      ios: {
+        allowAlert: true,
+        allowBadge: true,
+        allowSound: true,
+      },
+    });
+    finalStatus = requested.status;
   }
   if (finalStatus !== 'granted') {
     return null;
@@ -165,6 +176,7 @@ export function usePushNotifications(enabled: boolean): void {
     receivedListener.current = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data as Record<string, unknown> | undefined;
       invalidateSupportFromPushData(queryClient, data);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unreadCount });
     });
 
     responseListener.current = Notifications.addNotificationResponseReceivedListener(

@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ActivityIndicator,
   FlatList,
@@ -16,14 +17,8 @@ import { AppHeaderTitleRow } from '@/components/layout/AppHeaderTitleRow';
 import { Screen } from '@/components/Screen';
 import { useCurrentUser } from '@/contexts/CurrentUserContext';
 import {
-  formatBegExpiresLabel,
-  getExpiringBegs,
-  getMyBegs,
-  type BegFeedItem,
-  type ExpiringBegApi,
-} from '@/lib/api/beg';
-import {
   getNotifications,
+  isAboutToExpireNotice,
   mapApiNotificationToListItem,
   markAllNotificationsRead,
   markNotificationRead,
@@ -38,7 +33,7 @@ import {
 import { useHardwareBackToHome } from '@/hooks/useHardwareBackToHome';
 import { navigateToHome } from '@/lib/navigation/home-navigation';
 import { navigateFromInAppNotification } from '@/lib/navigation/in-app-notification-navigation';
-import { navigateToBegDetailOrPastOverlay } from '@/lib/navigation/post-donation-navigation';
+import { queryKeys } from '@/lib/query/query-keys';
 
 const ACCENT_BLUE = '#2E8BEA';
 
@@ -51,55 +46,6 @@ const ICON_MAP: Record<NotificationListItem['icon'], keyof typeof Ionicons.glyph
   'alert-circle': 'alert-circle-outline',
   gift: 'gift-outline',
 };
-
-function ExpiringBegAlertCard({ beg }: { beg: ExpiringBegApi }) {
-  const ends = formatBegExpiresLabel(beg.expiresAt);
-  const preview = (beg.description ?? 'Your request').trim().slice(0, 72);
-  return (
-    <Pressable
-      style={styles.alertCard}
-      onPress={() => void navigateToBegDetailOrPastOverlay(beg.id)}
-      accessibilityRole="button"
-      accessibilityLabel="Open request ending soon"
-    >
-      <View style={styles.alertIconWrap}>
-        <Ionicons name="hourglass-outline" size={22} color="#EA580C" />
-      </View>
-      <View style={styles.alertContent}>
-        <Text style={styles.alertTitle}>Ending soon</Text>
-        <Text style={styles.alertBody} numberOfLines={2}>
-          {preview}
-          {beg.description && beg.description.length > 72 ? '…' : ''}
-        </Text>
-        <Text style={styles.alertMeta}>{ends === 'Expired' ? 'Expired' : `Time left: ${ends}`}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function ExpiredBegNoticeCard({ beg }: { beg: BegFeedItem }) {
-  const preview = (beg.description ?? 'Your request').trim().slice(0, 72);
-  return (
-    <Pressable
-      style={styles.expiredCard}
-      onPress={() => void navigateToBegDetailOrPastOverlay(beg.id)}
-      accessibilityRole="button"
-    >
-      <View style={styles.alertIconWrapMuted}>
-        <Ionicons name="time-outline" size={22} color="#9CA3AF" />
-      </View>
-      <View style={styles.alertContent}>
-        <Text style={styles.expiredTitle}>Request expired</Text>
-        <Text style={styles.alertBody} numberOfLines={2}>
-          {preview}
-          {beg.description && beg.description.length > 72 ? '…' : ''}
-        </Text>
-        <Text style={styles.alertMeta}>It is no longer visible in the feed. Tap to view.</Text>
-      </View>
-      <Ionicons name="chevron-forward" size={18} color="#9CA3AF" />
-    </Pressable>
-  );
-}
 
 function NotificationRow({
   item,
@@ -136,10 +82,9 @@ function NotificationRow({
 
 export default function NotificationsScreen() {
   const { signOut } = useCurrentUser();
+  const queryClient = useQueryClient();
   const [items, setItems] = useState<NotificationListItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [expiringBegs, setExpiringBegs] = useState<ExpiringBegApi[]>([]);
-  const [expiredBegs, setExpiredBegs] = useState<BegFeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -159,28 +104,16 @@ export default function NotificationsScreen() {
         if (!token) {
           setItems([]);
           setUnreadCount(0);
-          setExpiringBegs([]);
-          setExpiredBegs([]);
           return;
         }
 
-        const [result, expiring, myBegsRes] = await Promise.all([
-          getNotifications(token, { page: 1, limit: 50 }),
-          getExpiringBegs(token).catch(() => [] as ExpiringBegApi[]),
-          getMyBegs(token, { page: 1, limit: 100 }).catch(() => ({ begs: [] as BegFeedItem[] })),
-        ]);
+        const result = await getNotifications(token, { page: 1, limit: 50 });
+        const visible = result.notifications
+          .filter((n) => !isAboutToExpireNotice(n))
+          .map(mapApiNotificationToListItem);
 
-        setItems(result.notifications.map(mapApiNotificationToListItem));
-        setUnreadCount(result.unreadCount);
-        setExpiringBegs(expiring);
-        const expired = myBegsRes.begs
-          .filter((b) => b.status === 'expired')
-          .sort(
-            (a, b) =>
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          )
-          .slice(0, 8);
-        setExpiredBegs(expired);
+        setItems(visible);
+        setUnreadCount(visible.filter((n) => n.unread).length);
       } catch (e) {
         if (isUnauthorizedSessionError(e) && !retryAfterRefresh) {
           const recovered = await recoverFromUnauthorized(signOut);
@@ -202,30 +135,6 @@ export default function NotificationsScreen() {
     },
     [signOut]
   );
-
-  const listHeader = useMemo(() => {
-    if (expiringBegs.length === 0 && expiredBegs.length === 0) return null;
-    return (
-      <View style={styles.listHeaderWrap}>
-        {expiringBegs.length > 0 ? (
-          <>
-            <Text style={styles.sectionTitle}>Ending soon</Text>
-            {expiringBegs.map((b) => (
-              <ExpiringBegAlertCard key={b.id} beg={b} />
-            ))}
-          </>
-        ) : null}
-        {expiredBegs.length > 0 ? (
-          <>
-            <Text style={[styles.sectionTitle, styles.sectionTitleSpaced]}>Expired requests</Text>
-            {expiredBegs.map((b) => (
-              <ExpiredBegNoticeCard key={b.id} beg={b} />
-            ))}
-          </>
-        ) : null}
-      </View>
-    );
-  }, [expiringBegs, expiredBegs]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -250,6 +159,7 @@ export default function NotificationsScreen() {
       await markAllNotificationsRead(token);
       setItems((prev) => prev.map((n) => ({ ...n, unread: false })));
       setUnreadCount(0);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unreadCount });
     } catch (e) {
       if (isUnauthorizedSessionError(e)) {
         const recovered = await recoverFromUnauthorized(signOut);
@@ -273,6 +183,7 @@ export default function NotificationsScreen() {
           prev.map((n) => (n.id === item.id ? { ...n, unread: false } : n))
         );
         setUnreadCount((c) => Math.max(0, c - 1));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.unreadCount });
       } catch (e) {
         if (isUnauthorizedSessionError(e)) {
           await recoverFromUnauthorized(signOut);
@@ -325,32 +236,24 @@ export default function NotificationsScreen() {
       <FlatList
         data={items}
         keyExtractor={(it) => it.id}
-        ListHeaderComponent={listHeader}
         renderItem={({ item }) => (
           <NotificationRow item={item} onPress={() => void handleRowPress(item)} />
         )}
         contentContainerStyle={[
           styles.listContent,
-          items.length === 0 && !loading && !listHeader ? styles.listEmpty : null,
+          items.length === 0 && !loading ? styles.listEmpty : null,
         ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={ACCENT_BLUE} />
         }
         ListEmptyComponent={
-          !loading && !listHeader ? (
+          !loading ? (
             <View style={styles.emptyWrap}>
               <Ionicons name="notifications-off-outline" size={48} color="#D1D5DB" />
               <Text style={styles.emptyTitle}>No notifications yet</Text>
               <Text style={styles.emptySubtitle}>
                 When someone supports you or sends a message, it will show up here.
-              </Text>
-            </View>
-          ) : !loading && listHeader && items.length === 0 ? (
-            <View style={styles.emptyWrap}>
-              <Text style={styles.emptySubtitle}>
-                No other notifications yet. Updates about donations and messages appear below when
-                available.
               </Text>
             </View>
           ) : null
@@ -372,81 +275,6 @@ const styles = StyleSheet.create({
   },
   headerSpacer: {
     width: 80,
-  },
-  listHeaderWrap: {
-    marginBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#374151',
-    marginBottom: 10,
-  },
-  sectionTitleSpaced: {
-    marginTop: 20,
-  },
-  alertCard: {
-    flexDirection: 'row',
-    backgroundColor: '#FFF7ED',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#FDBA74',
-  },
-  expiredCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  alertIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#FFEDD5',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  alertIconWrapMuted: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#F3F4F6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  alertContent: {
-    flex: 1,
-    minWidth: 0,
-  },
-  alertTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#9A3412',
-    marginBottom: 4,
-  },
-  expiredTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#4B5563',
-    marginBottom: 4,
-  },
-  alertBody: {
-    fontSize: 14,
-    color: '#57534E',
-    lineHeight: 20,
-  },
-  alertMeta: {
-    fontSize: 12,
-    color: '#78716C',
-    marginTop: 6,
   },
   listContent: {
     paddingBottom: 32,

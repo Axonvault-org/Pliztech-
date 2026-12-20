@@ -84,8 +84,10 @@ function SettingsRow({
           value={toggleValue}
           onValueChange={onToggleChange}
           disabled={disabled}
-          trackColor={{ false: '#E5E7EB', true: ACCENT_BLUE }}
+          trackColor={{ false: '#94A3B8', true: ACCENT_BLUE }}
           thumbColor="#FFFFFF"
+          ios_backgroundColor="#94A3B8"
+          style={styles.switch}
         />
       ) : onPress ? (
         <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
@@ -112,7 +114,6 @@ function SettingsRow({
 export default function AccountSettingsScreen() {
   const [pushEnabled, setPushEnabled] = useState(true);
   const [prefsLoading, setPrefsLoading] = useState(true);
-  const [prefsSaving, setPrefsSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,7 +136,6 @@ export default function AccountSettingsScreen() {
 
   const updatePref = useCallback(
     async (patch: { pushEnabled?: boolean }) => {
-      setPrefsSaving(true);
       try {
         const prefs = await patchNotificationPreferences(patch);
         setPushEnabled(prefs.pushEnabled);
@@ -143,9 +143,8 @@ export default function AccountSettingsScreen() {
           await syncPushTokenRegistration();
         }
       } catch (e) {
+        if (typeof patch.pushEnabled === 'boolean') setPushEnabled(!patch.pushEnabled);
         Alert.alert('Notifications', formatPlizApiErrorForUser(e));
-      } finally {
-        setPrefsSaving(false);
       }
     },
     []
@@ -198,7 +197,7 @@ export default function AccountSettingsScreen() {
             setPushEnabled(value);
             void updatePref({ pushEnabled: value });
           }}
-          disabled={prefsLoading || prefsSaving}
+          disabled={prefsLoading}
           isLast
         />
         <SettingsRow
@@ -227,13 +226,6 @@ export default function AccountSettingsScreen() {
           title="Hidden requests"
           subtitle="Requests hidden from your feed"
           onPress={() => router.push('/(tabs)/hidden-requests' as import('expo-router').Href)}
-          isLast={false}
-        />
-        <SettingsRow
-          icon="chatbubbles-outline"
-          title="Support messages"
-          subtitle="Direct chats and announcements from Plz"
-          onPress={() => router.push('/(tabs)/admin-messages' as import('expo-router').Href)}
           isLast
         />
       </SettingsSection>
@@ -301,6 +293,7 @@ const styles = StyleSheet.create({
   rowText: {
     flex: 1,
     minWidth: 0,
+    marginRight: 12,
   },
   rowTitleLine: {
     flexDirection: 'row',
@@ -327,5 +320,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#6B7280',
     marginTop: 2,
+  },
+  switch: {
+    transform: [{ scaleX: 0.82 }, { scaleY: 0.82 }],
   },
 });

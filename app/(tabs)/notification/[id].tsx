@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { StyleSheet, View } from 'react-native';
 
 import { AppHeaderTitleRow } from '@/components/layout/AppHeaderTitleRow';
@@ -10,6 +11,7 @@ import { useHardwareBackToHome } from '@/hooks/useHardwareBackToHome';
 import { markNotificationRead, type NotificationListIcon } from '@/lib/api/notifications';
 import { getAccessToken } from '@/lib/auth/access-token';
 import { navigateToHome } from '@/lib/navigation/home-navigation';
+import { queryKeys } from '@/lib/query/query-keys';
 
 const ACCENT_BLUE = '#2E8BEA';
 
@@ -54,6 +56,7 @@ export default function NotificationDetailScreen() {
   const icon: NotificationListIcon = isNotificationListIcon(iconRaw) ? iconRaw : 'gift';
   const iconColor = firstParam(params.iconColor) || ACCENT_BLUE;
   const unread = firstParam(params.unread) === '1';
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!id || !unread) return;
@@ -62,11 +65,12 @@ export default function NotificationDetailScreen() {
         const token = await getAccessToken();
         if (!token) return;
         await markNotificationRead(token, id);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.unreadCount });
       } catch {
         /* list already attempted mark-read; keep the detail readable */
       }
     })();
-  }, [id, unread]);
+  }, [id, unread, queryClient]);
 
   const iconName = ICON_MAP[icon];
 
