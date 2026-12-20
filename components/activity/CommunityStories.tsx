@@ -1,21 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect } from '@react-navigation/native';
 import { router, type Href } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  NativeSyntheticEvent,
-  NativeScrollEvent,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { useCallback, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/Text';
 
-import { StoryCard, type StoryCardData } from '@/components/activity/StoryCard';
+import {
+  StoryCard,
+  storyAuthorInitials,
+  storyAuthorName,
+  type StoryCardData,
+} from '@/components/activity/StoryCard';
+import { StoryCardSkeleton } from '@/components/activity/StoryCardSkeleton';
 import { getStoriesFeed, type StoryItem } from '@/lib/api/stories';
 import { formatPlizApiErrorForUser } from '@/lib/api/types';
 import { useCurrentUser } from '@/contexts/CurrentUserContext';
@@ -25,30 +22,25 @@ import {
   recoverFromUnauthorized,
 } from '@/lib/auth/session-expired';
 
-const CARD_GUTTER = 8;
-
-function storyItemToCardData(item: StoryItem): StoryCardData {
-  const name = item.user.username?.trim() || 'Member';
-  const initial =
-    name.toLowerCase() === 'anonymous' ? '?' : name.charAt(0).toUpperCase();
+function storyItemToCardData(item: StoryItem, currentUserId: string | null): StoryCardData {
+  const authorName = storyAuthorName(item.user);
   return {
     id: item.id,
+    userId: item.userId ?? item.id,
     text: item.content,
-    authorName: name,
-    authorInitial: initial,
-    amountReceived: 0,
-    role: 'Receiver',
+    authorName,
+    authorInitials: storyAuthorInitials(item.user, authorName),
+    createdAt: item.createdAt,
+    isOwn: Boolean(currentUserId && item.userId && item.userId === currentUserId),
+    help: item.help ?? null,
   };
 }
 
 export function CommunityStories() {
-  const { signOut } = useCurrentUser();
-  const { width } = useWindowDimensions();
+  const { signOut, user } = useCurrentUser();
   const [stories, setStories] = useState<StoryCardData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const flatListRef = useRef<FlatList<StoryCardData>>(null);
 
   const load = useCallback(
     async (retryAfterRefresh = false) => {
@@ -61,8 +53,7 @@ export function CommunityStories() {
           return;
         }
         const res = await getStoriesFeed(token, { page: 1, limit: 20 });
-        setStories(res.stories.map(storyItemToCardData));
-        setActiveIndex(0);
+        setStories(res.stories.map((item) => storyItemToCardData(item, user?.id ?? null)));
       } catch (e) {
         if (isUnauthorizedSessionError(e) && !retryAfterRefresh) {
           const recovered = await recoverFromUnauthorized(signOut);
@@ -77,7 +68,7 @@ export function CommunityStories() {
         setLoading(false);
       }
     },
-    [signOut]
+    [signOut, user?.id]
   );
 
   useFocusEffect(
@@ -86,38 +77,6 @@ export function CommunityStories() {
       void load();
     }, [load])
   );
-
-  const count = stories.length;
-  const maxIndex = Math.max(0, count - 1);
-  const cardWidth = Math.max(240, width - 48);
-
-  const onScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (count === 0 || cardWidth <= 0) return;
-      const offset = e.nativeEvent.contentOffset.x;
-      const index = Math.round(offset / cardWidth);
-      setActiveIndex(Math.min(Math.max(0, index), maxIndex));
-    },
-    [cardWidth, count, maxIndex]
-  );
-
-  const goPrev = useCallback(() => {
-    if (activeIndex > 0) {
-      flatListRef.current?.scrollToIndex({
-        index: activeIndex - 1,
-        animated: true,
-      });
-    }
-  }, [activeIndex]);
-
-  const goNext = useCallback(() => {
-    if (activeIndex < maxIndex) {
-      flatListRef.current?.scrollToIndex({
-        index: activeIndex + 1,
-        animated: true,
-      });
-    }
-  }, [activeIndex, maxIndex]);
 
   return (
     <View style={styles.container}>
@@ -140,87 +99,18 @@ export function CommunityStories() {
       </View>
 
       {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="small" color="#2E8BEA" />
-        </View>
+        <StoryCardSkeleton />
       ) : error ? (
         <Text style={styles.errorText}>{error}</Text>
-      ) : count === 0 ? (
+      ) : stories.length === 0 ? (
         <Text style={styles.emptyText}>
           No approved stories yet. Share yours from a funded request or the stories screen.
         </Text>
       ) : (
-        <View style={styles.carouselWrap}>
-          <FlatList<StoryCardData>
-            ref={flatListRef}
-            data={stories}
-            style={{ width: cardWidth, alignSelf: 'center' }}
-            renderItem={({ item }) => (
-              <View style={[styles.cardWrap, { width: cardWidth }]}>
-                <StoryCard story={item} />
-              </View>
-            )}
-            keyExtractor={(item) => item.id}
-            horizontal
-            pagingEnabled={false}
-            snapToInterval={cardWidth || undefined}
-            snapToAlignment="start"
-            decelerationRate="fast"
-            showsHorizontalScrollIndicator={false}
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-            contentContainerStyle={styles.carouselContent}
-            getItemLayout={(_, index) => ({
-              length: cardWidth,
-              offset: cardWidth * index,
-              index,
-            })}
-          />
-
-          <View style={styles.controls}>
-            <Pressable
-              onPress={goPrev}
-              style={[styles.arrow, activeIndex === 0 && styles.arrowDisabled]}
-              disabled={activeIndex === 0}
-              accessibilityLabel="Previous story"
-              accessibilityRole="button"
-            >
-              <Ionicons
-                name="chevron-back"
-                size={24}
-                color={activeIndex === 0 ? '#D1D5DB' : '#1F2937'}
-              />
-            </Pressable>
-
-            <View style={styles.dots}>
-              {stories.map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.dot,
-                    i === activeIndex ? styles.dotActive : styles.dotInactive,
-                  ]}
-                />
-              ))}
-            </View>
-
-            <Pressable
-              onPress={goNext}
-              style={[
-                styles.arrow,
-                activeIndex === maxIndex && styles.arrowDisabled,
-              ]}
-              disabled={activeIndex === maxIndex}
-              accessibilityLabel="Next story"
-              accessibilityRole="button"
-            >
-              <Ionicons
-                name="chevron-forward"
-                size={24}
-                color={activeIndex === maxIndex ? '#D1D5DB' : '#1F2937'}
-              />
-            </Pressable>
-          </View>
+        <View style={styles.list}>
+          {stories.map((story) => (
+            <StoryCard key={story.id} story={story} />
+          ))}
         </View>
       )}
     </View>
@@ -272,10 +162,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#2E8BEA',
   },
-  centered: {
-    paddingVertical: 24,
-    alignItems: 'center',
-  },
   errorText: {
     fontSize: 14,
     color: '#B45309',
@@ -287,54 +173,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginBottom: 8,
   },
-  carouselWrap: {
-    width: '100%',
-  },
-  carouselContent: {
-    paddingBottom: 20,
-  },
-  cardWrap: {
-    paddingHorizontal: CARD_GUTTER,
-  },
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 16,
-  },
-  arrow: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  arrowDisabled: {
-    opacity: 0.5,
-  },
-  dots: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  dotActive: {
-    width: 24,
-    backgroundColor: '#2E8BEA',
-  },
-  dotInactive: {
-    backgroundColor: '#E5E7EB',
+  list: {
+    gap: 14,
   },
 });

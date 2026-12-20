@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { ProfileAvatarRing } from '@/components/profile/ProfileAvatarRing';
 import { ProfilePictureViewerModal } from '@/components/profile/ProfilePictureViewerModal';
 import { isRasterAvatarUrl } from '@/components/request/RequesterAvatar';
 import { Text } from '@/components/Text';
@@ -27,6 +28,8 @@ export interface HomeHeaderProps {
   maskAvatar?: boolean;
   /** Tap avatar photo to open full-screen preview */
   previewPhoto?: boolean;
+  /** Opens the signed-in user's profile when the avatar is pressed. */
+  onProfilePress?: () => void;
 }
 
 export function HomeHeader({
@@ -39,6 +42,7 @@ export function HomeHeader({
   initials,
   maskAvatar = false,
   previewPhoto = true,
+  onProfilePress,
 }: HomeHeaderProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -56,34 +60,36 @@ export function HomeHeader({
   const displayName = firstName.trim() || 'You';
 
   const avatarBody = (
-    <View
-      style={[
-        styles.avatar,
-        { backgroundColor: maskAvatar ? '#9CA3AF' : avatarColor },
-      ]}
-    >
-      {canShowImage ? (
-        <Image
-          source={{ uri: avatarUrl!.trim() }}
-          style={styles.avatarImage}
-          contentFit="cover"
-          onError={() => setImageFailed(true)}
-        />
-      ) : (
-        <Text style={styles.avatarText}>{avatarLabel}</Text>
-      )}
-    </View>
+    <ProfileAvatarRing imageSize={44} style={styles.avatarRing}>
+      <View
+        style={[
+          styles.avatar,
+          { backgroundColor: maskAvatar ? '#9CA3AF' : avatarColor },
+        ]}
+      >
+        {canShowImage ? (
+          <Image
+            source={{ uri: avatarUrl!.trim() }}
+            style={styles.avatarImage}
+            contentFit="cover"
+            onError={() => setImageFailed(true)}
+          />
+        ) : (
+          <Text style={styles.avatarText}>{avatarLabel}</Text>
+        )}
+      </View>
+    </ProfileAvatarRing>
   );
 
   return (
     <>
     <View style={styles.row}>
       <View style={styles.left}>
-        {canPreview ? (
+        {onProfilePress || canPreview ? (
           <Pressable
-            onPress={() => setPreviewOpen(true)}
+            onPress={onProfilePress ?? (() => setPreviewOpen(true))}
             accessibilityRole="button"
-            accessibilityLabel="View your profile photo"
+            accessibilityLabel={onProfilePress ? 'Open your profile' : 'View your profile photo'}
             style={({ pressed }) => [pressed && styles.avatarPressed]}
           >
             {avatarBody}
@@ -139,6 +145,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flex: 1,
   },
+  avatarRing: {
+    marginRight: 12,
+  },
   avatar: {
     width: 44,
     height: 44,
@@ -146,12 +155,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.avatarBg,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
     overflow: 'hidden',
   },
   avatarImage: {
-    width: '100%',
-    height: '100%',
+    width: 44,
+    height: 44,
   },
   avatarPressed: {
     opacity: 0.88,

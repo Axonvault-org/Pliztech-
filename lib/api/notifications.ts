@@ -11,6 +11,8 @@ export type NotificationApiType =
   | 'donor_reply'
   | 'beg_expiring'
   | 'beg_expired'
+  | 'comment_received'
+  | 'comment_reply'
   | 'evidence_flagged'
   | 'evidence_spam_alert'
   | 'evidence_visibility_changed'
@@ -130,6 +132,8 @@ function iconForType(type: string): { icon: NotificationListIcon; iconColor: str
       return { icon: 'alert-circle', iconColor: '#DC2626' };
     case 'message_received':
     case 'donor_reply':
+    case 'comment_received':
+    case 'comment_reply':
     case 'admin_chat_started':
     case 'admin_chat_message':
       return { icon: 'chatbubble', iconColor: '#8B5CF6' };
@@ -138,10 +142,32 @@ function iconForType(type: string): { icon: NotificationListIcon; iconColor: str
     case 'evidence_flagged':
     case 'evidence_spam_alert':
     case 'evidence_visibility_changed':
+    case 'moderation_blocked':
+    case 'moderation_rejected':
       return { icon: 'alert-circle', iconColor: '#DC2626' };
+    case 'moderation_flagged':
+    case 'moderation_changes':
+      return { icon: 'time', iconColor: '#EA580C' };
+    case 'moderation_approved':
+      return { icon: 'checkmark-circle', iconColor: '#22C55E' };
     default:
       return { icon: 'gift', iconColor: '#38BDF8' };
   }
+}
+
+/** Pre-expiry warnings, including older copy that offered an extension. */
+export function isAboutToExpireNotice(
+  n: Pick<ApiNotification, 'type' | 'title' | 'body'>
+): boolean {
+  if (n.type === 'beg_expiring') return true;
+  if (n.type === 'comment_received' || n.type === 'comment_reply') return false;
+  const text = `${n.title}\n${n.body}`.toLowerCase();
+  return (
+    text.includes('extend') ||
+    text.includes('expiring soon') ||
+    text.includes('about to expire') ||
+    text.includes('expires in')
+  );
 }
 
 export function mapApiNotificationToListItem(n: ApiNotification): NotificationListItem {

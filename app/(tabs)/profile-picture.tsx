@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppHeaderTitleRow } from '@/components/layout/AppHeaderTitleRow';
+import { ProfileAvatarRing } from '@/components/profile/ProfileAvatarRing';
 import { ProfilePictureViewerModal } from '@/components/profile/ProfilePictureViewerModal';
 import { isRasterAvatarUrl } from '@/components/request/RequesterAvatar';
 import { Screen } from '@/components/Screen';
@@ -161,7 +162,7 @@ export default function ProfilePictureScreen() {
                 accessibilityLabel="View full profile photo"
                 style={({ pressed }) => [pressed && styles.previewPressed]}
               >
-                <View style={styles.previewRing}>
+                <ProfileAvatarRing imageSize={118}>
                   <View style={styles.previewImageWrap}>
                     {loading ? (
                       <ActivityIndicator size="large" color="#355C7D" />
@@ -173,10 +174,10 @@ export default function ProfilePictureScreen() {
                       />
                     )}
                   </View>
-                </View>
+                </ProfileAvatarRing>
               </Pressable>
             ) : (
-              <View style={styles.previewRing}>
+              <ProfileAvatarRing imageSize={118}>
                 <View style={styles.previewImageWrap}>
                   {loading ? (
                     <ActivityIndicator size="large" color="#355C7D" />
@@ -190,7 +191,7 @@ export default function ProfilePictureScreen() {
                     <Ionicons name="person" size={48} color="#FFFFFF" />
                   )}
                 </View>
-              </View>
+              </ProfileAvatarRing>
             )}
             <Pressable
               style={[styles.cameraFab, saving && styles.disabled]}
@@ -320,16 +321,6 @@ const styles = StyleSheet.create({
   },
   previewPressed: {
     opacity: 0.9,
-  },
-  previewRing: {
-    width: 132,
-    height: 132,
-    borderRadius: 66,
-    backgroundColor: '#EEF4F8',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#D7E4EC',
   },
   previewImageWrap: {
     width: 118,

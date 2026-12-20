@@ -26,16 +26,38 @@ export type EvidenceUploadFile = {
   sensitiveReason?: string;
 };
 
+type PickedImageAsset = {
+  uri: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+  file?: File;
+};
+
+/** iPhone library photos are often HEIC. Send a JPEG name and type the evidence API accepts. */
+export function evidenceFileFromImageAsset(asset: PickedImageAsset): EvidenceUploadFile {
+  const mime = (asset.mimeType || '').toLowerCase();
+  const type = mime === 'image/png' ? 'image/png' : 'image/jpeg';
+  const extension = type === 'image/png' ? 'png' : 'jpg';
+  const rawName = asset.fileName?.trim() || `beg-evidence-${Date.now()}`;
+  const baseName = rawName.replace(/\.[^.]+$/, '') || `beg-evidence-${Date.now()}`;
+
+  return {
+    uri: asset.uri,
+    name: `${baseName}.${extension}`,
+    type,
+    file: asset.file,
+  };
+}
+
 export async function getBegEvidence(
-  accessToken: string,
+  accessToken: string | null | undefined,
   begId: string
 ): Promise<BegEvidenceItem[]> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (accessToken?.trim()) headers.Authorization = `Bearer ${accessToken.trim()}`;
   const res = await fetch(apiUrl(`/api/begs/${encodeURIComponent(begId)}/evidence`), {
     method: 'GET',
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-    },
+    headers,
     credentials: isWebAuthEnvironment() ? 'include' : 'omit',
   });
 

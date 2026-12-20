@@ -1,11 +1,10 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { OAuthSocialSection } from '@/components/auth/OAuthSocialSection';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/Text';
 import { z } from 'zod';
@@ -15,9 +14,18 @@ import { FormTextInput } from '@/components/FormTextInput';
 import { Screen } from '@/components/Screen';
 import { formContentStyle } from '@/constants/layout';
 import { useCurrentUser } from '@/contexts/CurrentUserContext';
-import { login as loginRequest, resendVerificationEmail } from '@/lib/api/auth';
+import { login as loginRequest, refreshAccessToken, resendVerificationEmail } from '@/lib/api/auth';
 import { PlizApiError, formatLoginErrorForUser } from '@/lib/api/types';
 import { setTokens } from '@/lib/auth/access-token';
+import {
+  clearBiometricSession,
+  getBiometricAvailability,
+  getBiometricRefreshToken,
+  isBiometricModulePresent,
+  markBiometricUnlocked,
+  promptBiometricLogin,
+  rememberBiometricSession,
+} from '@/lib/auth/biometric';
 import { resetSessionRecoveryState } from '@/lib/auth/session-expired';
 import {
   enterAuthenticatedApp,
@@ -43,18 +51,21 @@ const COLORS = {
 
 export default function LoginScreen() {
   const { refreshUser } = useCurrentUser();
-  const { registered, session, passwordReset } = useLocalSearchParams<{
+  const { registered, session, passwordReset, next } = useLocalSearchParams<{
     registered?: string;
     session?: string;
     passwordReset?: string;
+    next?: string;
   }>();
+  const returnTo = typeof next === 'string' && next.startsWith('/request/') ? next : null;
   const sessionExpired =
     session === 'expired' ||
     (Array.isArray(session) && session.some((s) => s === 'expired'));
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [oauthBusy, setOauthBusy] = useState(false);
+  const [biometricLabel, setBiometricLabel] = useState<string | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState(false);
   const [apiMessage, setApiMessage] = useState<string | null>(null);
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [resendSubmitting, setResendSubmitting] = useState(false);
@@ -82,9 +93,11 @@ export default function LoginScreen() {
         password: data.password,
       });
       await setTokens(result.accessToken, result.refreshToken);
+      await rememberBiometricSession(result.refreshToken);
       resetSessionRecoveryState();
+      markBiometricUnlocked();
       await refreshUser();
-      enterAuthenticatedApp('/(tabs)/(main)' as import('expo-router').Href);
+      enterAuthenticatedApp((returnTo ?? '/(tabs)/(main)') as import('expo-router').Href);
     } catch (e) {
       if (e instanceof PlizApiError) {
         const emailVerificationRequired =
@@ -138,6 +151,53 @@ export default function LoginScreen() {
 
   const onRegister = () => {
     router.push('/(auth)/register' as import('expo-router').Href);
+  };
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let cancelled = false;
+    void (async () => {
+      const availability = await getBiometricAvailability();
+      if (!cancelled) setBiometricLabel(availability.label);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const onBiometricSignIn = async () => {
+    if (!biometricLabel || biometricBusy) return;
+    setApiMessage(null);
+    setBiometricBusy(true);
+    try {
+      if (!isBiometricModulePresent()) {
+        setApiMessage(`Rebuild the app to use ${biometricLabel} on this device.`);
+        return;
+      }
+      const savedSession = await getBiometricRefreshToken();
+      if (!savedSession) {
+        setApiMessage(`Sign in with your password once. Next time you can use ${biometricLabel}.`);
+        return;
+      }
+      const accepted = await promptBiometricLogin(biometricLabel);
+      if (!accepted) return;
+      try {
+        const refreshed = await refreshAccessToken(savedSession);
+        await setTokens(refreshed.accessToken, refreshed.refreshToken ?? savedSession);
+      } catch {
+        await clearBiometricSession();
+        setApiMessage('That sign-in expired. Use your password.');
+        return;
+      }
+      markBiometricUnlocked();
+      resetSessionRecoveryState();
+      await refreshUser();
+      enterAuthenticatedApp((returnTo ?? '/(tabs)/(main)') as import('expo-router').Href);
+    } catch (e) {
+      setApiMessage(formatLoginErrorForUser(e));
+    } finally {
+      setBiometricBusy(false);
+    }
   };
 
   return (
@@ -238,21 +298,7 @@ export default function LoginScreen() {
               )}
             />
 
-            <View style={styles.rememberForgotRow}>
-              <Pressable
-                onPress={() => setRememberMe((v) => !v)}
-                style={styles.rememberRow}
-                accessibilityLabel="Remember me"
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: rememberMe }}
-              >
-                <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
-                  {rememberMe && (
-                    <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-                  )}
-                </View>
-                <Text style={styles.rememberLabel}>Remember me</Text>
-              </Pressable>
+            <View style={styles.forgotRow}>
               <Pressable
                 onPress={onForgotPassword}
                 accessibilityLabel="Forgot password"
@@ -266,9 +312,24 @@ export default function LoginScreen() {
               label={isSubmitting ? 'Signing in…' : 'Sign In'}
               onPress={handleSubmit(onSignIn)}
               variant="gradient"
-              disabled={isSubmitting || oauthBusy}
+              disabled={isSubmitting || oauthBusy || biometricBusy}
               accessibilityLabel="Sign in"
             />
+            {biometricLabel ? (
+              <Pressable
+                style={styles.biometricButton}
+                onPress={() => void onBiometricSignIn()}
+                disabled={biometricBusy || isSubmitting || oauthBusy}
+                accessibilityRole="button"
+                accessibilityLabel={`Sign in with ${biometricLabel}`}
+              >
+                {biometricBusy ? (
+                  <ActivityIndicator color={COLORS.brandBlue} />
+                ) : (
+                  <Text style={styles.biometricButtonText}>Log in with {biometricLabel}</Text>
+                )}
+              </Pressable>
+            ) : null}
             {isSubmitting ? (
               <ActivityIndicator color={COLORS.brandBlue} style={styles.spinner} />
             ) : null}
@@ -382,39 +443,28 @@ const styles = StyleSheet.create({
   spinner: {
     marginTop: 12,
   },
+  biometricButton: {
+    marginTop: 12,
+    minHeight: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.brandBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  biometricButtonText: {
+    color: COLORS.brandBlue,
+    fontSize: 16,
+    fontWeight: '600',
+  },
   form: {
     width: '100%',
     marginBottom: 8,
   },
-  rememberForgotRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  forgotRow: {
     width: '100%',
+    alignItems: 'flex-end',
     marginBottom: 24,
-  },
-  rememberRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderColor: COLORS.body,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  checkboxChecked: {
-    backgroundColor: COLORS.brandBlue,
-    borderColor: COLORS.brandBlue,
-  },
-  rememberLabel: {
-    fontSize: 15,
-    color: COLORS.heading,
-    fontWeight: '500',
   },
   forgotLink: {
     fontSize: 14,

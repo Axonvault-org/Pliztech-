@@ -12,7 +12,7 @@ export type BegStatusInput = {
 
 export function mapBegStatusToActivityStatus(beg: BegStatusInput): ActivityRequestStatus {
   const s = beg.status;
-  if (s === 'funded') return 'funded';
+  if (s === 'funded' || s === 'fulfilled') return 'funded';
   if (s === 'withdrawn' || (beg.isWithdrawn && s === 'expired')) return 'withdrawn';
   if (s === 'cancelled') return 'cancelled';
   if (s === 'expired') return 'expired';

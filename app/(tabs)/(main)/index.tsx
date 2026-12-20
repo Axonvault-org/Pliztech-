@@ -19,6 +19,7 @@ import {
 } from '@/contexts/CurrentUserContext';
 
 import { PlizApiError } from '@/lib/api/types';
+import { communityStoriesHref } from '@/lib/navigation/community-stories';
 import type { TrendingRequest } from '@/lib/types/home';
 
 import { useUnreadNotificationCount } from '@/hooks/useUnreadNotificationCount';
@@ -106,7 +107,7 @@ export default function HomeScreen() {
   const impactStats = user?.stats;
   const totalGiven = Math.round(Number(impactStats?.totalDonated) || 0);
   const peopleHelped = impactStats?.peopleHelped ?? 0;
-  const weeklyHelped = impactStats?.peopleHelpedThisWeek ?? 0;
+  const availableToWithdraw = Math.round(Number(impactStats?.availableToWithdraw) || 0);
 
   const recentEmptyMessage = (() => {
     if (recentLoading || recentContributions.length > 0) return null;
@@ -140,11 +141,15 @@ export default function HomeScreen() {
   };
 
   const onCommunityStories = () => {
-    router.push('/(tabs)/stories-feed' as import('expo-router').Href);
+    router.push(communityStoriesHref);
   };
 
   const onNotifications = () => {
     router.push('/(tabs)/notifications');
+  };
+
+  const onProfile = () => {
+    router.push('/(tabs)/(main)/profile');
   };
 
   const safetyMenuForRequest = useCallback(
@@ -187,12 +192,13 @@ export default function HomeScreen() {
           avatarUrl={avatarUrl}
           initials={header.initials}
           maskAvatar={header.maskAvatar}
-          previewPhoto
+          onProfilePress={onProfile}
         />
         <ImpactCard
+          availableToWithdraw={availableToWithdraw}
           totalGiven={totalGiven}
           peopleHelped={peopleHelped}
-          weeklyHelped={weeklyHelped}
+          onWithdraw={() => router.push('/(tabs)/withdraw-funds')}
         />
         <QuickActions
           onAskForHelp={onAskForHelp}

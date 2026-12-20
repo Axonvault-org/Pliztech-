@@ -38,7 +38,16 @@ export function isBegWithdrawable(beg: WithdrawableBegFields): boolean {
     return false;
   }
   if (beg.status === 'withdrawn') return false;
-  return ['active', 'funded', 'expired'].includes(beg.status);
+  return ['active', 'funded', 'expired', 'fulfilled'].includes(beg.status);
+}
+
+/**
+ * Requests whose donations can be collected without ending a live request.
+ * A request that is still open, short of its goal, and inside its time window
+ * is withdrawn from the request page instead.
+ */
+export function isBegReadyToWithdraw(beg: WithdrawableBegFields): boolean {
+  return isBegWithdrawable(beg) && !isBegActiveForWithdrawNow(beg);
 }
 
 /** Step-1 list label for a withdrawable request. */
@@ -48,7 +57,7 @@ export function begWithdrawListStatusLabel(
   const raised = begRaisedAmount(beg);
   const goal = Math.round(Number(beg.amountRequested) || 0);
   const isFullyFunded = beg.status === 'funded' || (goal > 0 && raised >= goal);
-  if (isFullyFunded) return 'Fully funded';
+  if (isFullyFunded) return 'Completed';
   if (isBegActiveForWithdrawNow(beg)) return 'Withdraw now';
   if (isBegRequestPeriodEnded(beg)) return 'Expired · Withdrawable';
   return 'Withdrawable';

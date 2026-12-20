@@ -3,6 +3,7 @@ import {
   getRefreshCookieCsrfToken,
   isWebAuthEnvironment,
 } from '@/lib/auth/web-auth';
+import { deviceModelHeaders } from '@/lib/device/model-name';
 
 import {
   type LoginRequestBody,
@@ -21,13 +22,15 @@ import {
 export async function signup(
   body: SignupRequestBody
 ): Promise<SignupSuccessResponse['data']> {
+  const { getShareVisitorId } = await import('@/lib/share/visitor');
+  const shareVisitorId = await getShareVisitorId().catch(() => undefined);
   const res = await fetch(apiUrl('/api/auth/signup'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, ...(shareVisitorId ? { shareVisitorId } : {}) }),
   });
 
   let json: unknown;
@@ -336,15 +339,19 @@ export async function changePassword(
  * POST /api/auth/login
  */
 export async function login(body: LoginRequestBody): Promise<LoginSuccessData> {
+  const { getShareVisitorId } = await import('@/lib/share/visitor');
+  const shareVisitorId = await getShareVisitorId().catch(() => undefined);
   const res = await fetch(apiUrl('/api/auth/login'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...deviceModelHeaders(),
     },
     body: JSON.stringify({
       email: body.email.trim(),
       password: body.password,
+      ...(shareVisitorId ? { shareVisitorId } : {}),
     }),
     credentials: isWebAuthEnvironment() ? 'include' : 'omit',
   });
@@ -387,6 +394,7 @@ export async function loginWithGoogle(idToken: string): Promise<OAuthLoginSucces
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...deviceModelHeaders(),
     },
     body: JSON.stringify({ idToken: idToken.trim() }),
     credentials: isWebAuthEnvironment() ? 'include' : 'omit',
@@ -435,6 +443,7 @@ export async function loginWithApple(body: {
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...deviceModelHeaders(),
     },
     body: JSON.stringify(payload),
     credentials: isWebAuthEnvironment() ? 'include' : 'omit',
@@ -486,6 +495,7 @@ export async function refreshAccessToken(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
+    ...deviceModelHeaders(),
   };
   if (useCookie && !rt) {
     const csrfToken = getRefreshCookieCsrfToken();

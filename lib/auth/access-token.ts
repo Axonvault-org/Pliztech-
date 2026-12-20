@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
+import { syncBiometricRefreshToken } from '@/lib/auth/biometric';
 import { isWebAuthEnvironment } from '@/lib/auth/web-auth';
 
 const ACCESS_KEY = 'pliz_access_token';
@@ -63,6 +64,7 @@ export async function setTokens(accessToken: string, refreshToken: string): Prom
   }
   await SecureStore.setItemAsync(ACCESS_KEY, accessToken);
   await SecureStore.setItemAsync(REFRESH_KEY, refreshToken);
+  await syncBiometricRefreshToken(refreshToken);
 }
 
 export async function clearTokens(): Promise<void> {

@@ -181,9 +181,11 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
   },
   buttonHeader: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#F1F3F6',
+    borderColor: '#E5E8EE',
   },
   modalRoot: {
     flex: 1,

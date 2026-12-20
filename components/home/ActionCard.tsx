@@ -15,12 +15,11 @@ export type ActionCardVariant = 'gradient' | 'solid';
 export interface ActionCardProps {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
-  subtitle: string;
   variant: ActionCardVariant;
   onPress: () => void;
 }
 
-export function ActionCard({ icon, title, subtitle, variant, onPress }: ActionCardProps) {
+export function ActionCard({ icon, title, variant, onPress }: ActionCardProps) {
   const isGradient = variant === 'gradient';
 
   const content = (
@@ -32,11 +31,13 @@ export function ActionCard({ icon, title, subtitle, variant, onPress }: ActionCa
           color={isGradient ? '#FFFFFF' : BRAND_BLUE}
         />
       </View>
-      <Text style={[styles.title, isGradient ? styles.titleLight : styles.titleDark]}>
+      <Text
+        style={[styles.title, isGradient ? styles.titleLight : styles.titleDark]}
+        numberOfLines={2}
+        adjustsFontSizeToFit
+        minimumFontScale={0.85}
+      >
         {title}
-      </Text>
-      <Text style={[styles.subtitle, isGradient ? styles.subtitleLight : styles.subtitleDark]}>
-        {subtitle}
       </Text>
     </>
   );
@@ -50,7 +51,7 @@ export function ActionCard({ icon, title, subtitle, variant, onPress }: ActionCa
         pressed && styles.pressed,
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`${title}: ${subtitle}`}
+      accessibilityLabel={title}
     >
       {isGradient ? (
         <LinearGradient
@@ -73,7 +74,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderRadius: 16,
     overflow: 'hidden',
-    minHeight: 140,
+    minHeight: 112,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
@@ -87,23 +88,25 @@ const styles = StyleSheet.create({
   },
   solidContent: {
     flex: 1,
-    padding: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
   gradient: {
     flex: 1,
-    padding: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
   iconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   iconWrapGradient: {
     backgroundColor: 'rgba(255,255,255,0.25)',
@@ -112,26 +115,19 @@ const styles = StyleSheet.create({
     backgroundColor: ICON_BG_WHITE,
   },
   title: {
-    fontSize: 16,
+    width: '100%',
+    minHeight: 36,
+    fontSize: 14,
+    lineHeight: 17,
     fontWeight: '700',
-    marginBottom: 4,
     textAlign: 'center',
+    textAlignVertical: 'center',
   },
   titleLight: {
     color: '#FFFFFF',
   },
   titleDark: {
     color: HEADING,
-  },
-  subtitle: {
-    fontSize: 13,
-    textAlign: 'center',
-  },
-  subtitleLight: {
-    color: 'rgba(255,255,255,0.9)',
-  },
-  subtitleDark: {
-    color: '#6B7280',
   },
   pressed: {
     opacity: 0.9,

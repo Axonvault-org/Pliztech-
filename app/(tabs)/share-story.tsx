@@ -20,6 +20,7 @@ import { createStory } from '@/lib/api/stories';
 import { updateProfile } from '@/lib/api/profile';
 import { formatPlizApiErrorForUser } from '@/lib/api/types';
 import { withUnauthorizedRecovery } from '@/lib/auth/session-expired';
+import { communityStoriesHref } from '@/lib/navigation/community-stories';
 
 const STORY_MAX_CHARS = 500;
 const STORY_MAX_WORDS = 60;
@@ -150,7 +151,7 @@ export default function ShareStoryScreen() {
         }}
         onViewStories={() => {
           setSuccessMessage(null);
-          router.replace('/(tabs)/stories-feed' as Href);
+          router.replace(communityStoriesHref);
         }}
       />
     </Screen>

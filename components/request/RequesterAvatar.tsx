@@ -26,6 +26,18 @@ export function isRasterAvatarUrl(url: string | null | undefined): boolean {
   return lower.startsWith('http://') || lower.startsWith('https://');
 }
 
+/** Turn a profile photo or avatar URL into one React Native can display. */
+export function avatarDisplayUrl(url: string | null | undefined): string | null {
+  if (!url?.trim()) return null;
+  let next = url.trim();
+  if (next.includes('/svg?')) {
+    next = `${next.replace('/svg?', '/png?')}&size=128`;
+  } else if (next.toLowerCase().endsWith('.svg')) {
+    next = next.replace(/\.svg$/i, '.png');
+  }
+  return isRasterAvatarUrl(next) ? next : null;
+}
+
 export function RequesterAvatar({
   size = 40,
   initial,
@@ -43,8 +55,8 @@ export function RequesterAvatar({
     setImageFailed(false);
   }, [avatarUrl]);
 
-  const canShowImage =
-    !maskAvatar && isRasterAvatarUrl(avatarUrl) && !imageFailed;
+  const displayUrl = avatarDisplayUrl(avatarUrl);
+  const canShowImage = !maskAvatar && Boolean(displayUrl) && !imageFailed;
   const canPreview = previewPhoto && canShowImage;
 
   const avatarBody = (
@@ -61,13 +73,20 @@ export function RequesterAvatar({
     >
       {canShowImage ? (
         <Image
-          source={{ uri: avatarUrl!.trim() }}
+          source={{ uri: displayUrl! }}
           style={{ width: size, height: size, borderRadius: radius }}
           contentFit="cover"
           onError={() => setImageFailed(true)}
         />
       ) : (
-        <Text style={[styles.avatarText, { fontSize: Math.round(size * 0.4) }]}>
+        <Text
+          style={[
+            styles.avatarText,
+            {
+              fontSize: Math.round(size * (initial.length > 1 ? 0.32 : 0.4)),
+            },
+          ]}
+        >
           {maskAvatar ? '?' : initial}
         </Text>
       )}
@@ -93,7 +112,7 @@ export function RequesterAvatar({
 
       <ProfilePictureViewerModal
         visible={previewOpen}
-        imageUrl={canPreview ? avatarUrl ?? null : null}
+        imageUrl={canPreview ? displayUrl : null}
         title={previewLabel}
         onClose={() => setPreviewOpen(false)}
       />

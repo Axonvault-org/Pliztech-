@@ -319,6 +319,8 @@ export type MeUserStatsSummary = {
   peopleHelped?: number;
   /** Distinct people helped via donations in the last 7 days */
   peopleHelpedThisWeek?: number;
+  /** Raised amount on finished requests, excluding requests that are still collecting */
+  availableToWithdraw?: number;
 };
 
 /** Govt ID / NIN verification — returned when backend adds `verification` to GET /me */

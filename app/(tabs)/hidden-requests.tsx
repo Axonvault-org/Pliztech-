@@ -74,7 +74,7 @@ export default function HiddenRequestsScreen() {
                 }
               >
                 <Text style={styles.title} numberOfLines={2}>
-                  {row.description}
+                  {row.title?.trim() || row.description || 'Request'}
                 </Text>
                 <Text style={styles.meta}>
                   {row.category.name} · ₦{Math.round(row.amountRaised).toLocaleString()} raised

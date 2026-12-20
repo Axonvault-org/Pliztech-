@@ -1,19 +1,20 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image } from 'expo-image';
 import { router, type Href } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
+
+import MoreIcon from '@/assets/icons/owner-request/more.svg';
 
 import { HeaderNotificationButton } from '@/components/home/HeaderNotificationButton';
 import type { RequestCardSafetyProps } from '@/components/request/request-card-safety';
 import { RequestCardOverflowMenu } from '@/components/request/RequestCardOverflowMenu';
 import { useUnreadNotificationCount } from '@/hooks/useUnreadNotificationCount';
 
-const LOGO = require('@/assets/images/pliz-logo.png');
-
 const NOTIFICATIONS_HREF = '/(tabs)/notifications' as Href;
 
 export type RequestDetailHeaderProps = {
   safetyMenu?: RequestCardSafetyProps;
+  /** Owner menu. Replaces the notification button so the header matches the requester design. */
+  onOwnerMenu?: () => void;
 };
 
 function goBackOrHome() {
@@ -24,24 +25,32 @@ function goBackOrHome() {
   }
 }
 
-export function RequestDetailHeader({ safetyMenu }: RequestDetailHeaderProps) {
+export function RequestDetailHeader({ safetyMenu, onOwnerMenu }: RequestDetailHeaderProps) {
   const { unreadCount } = useUnreadNotificationCount();
 
   return (
     <View style={styles.header}>
       <Pressable
         onPress={goBackOrHome}
-        style={styles.backCircle}
+        style={styles.iconButton}
         accessibilityLabel="Go back"
         accessibilityRole="button"
       >
-        <Ionicons name="arrow-back" size={22} color="#1F2937" />
+        <Ionicons name="arrow-back" size={22} color="#0F172A" />
       </Pressable>
-      <View style={styles.logoWrap}>
-        <Image source={LOGO} style={styles.logo} contentFit="contain" />
-      </View>
+      {onOwnerMenu ? (
+        <Pressable
+          onPress={onOwnerMenu}
+          style={styles.iconButton}
+          accessibilityLabel="Request options"
+          accessibilityRole="button"
+        >
+          <MoreIcon />
+        </Pressable>
+      ) : (
       <View style={styles.rightCluster}>
         <HeaderNotificationButton
+          variant="detail"
           onPress={() => router.push(NOTIFICATIONS_HREF)}
           unreadCount={unreadCount}
         />
@@ -58,6 +67,7 @@ export function RequestDetailHeader({ safetyMenu }: RequestDetailHeaderProps) {
           />
         ) : null}
       </View>
+      )}
     </View>
   );
 }
@@ -67,13 +77,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 20,
+    marginBottom: 8,
   },
-  backCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#F3F4F6',
+  iconButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#F1F3F6',
+    borderWidth: 1,
+    borderColor: '#E5E8EE',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -81,19 +93,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 6,
+    gap: 8,
     zIndex: 10,
-    position: 'relative',
-  },
-  logoWrap: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    pointerEvents: 'none',
-  },
-  logo: {
-    width: 40,
-    height: 40,
   },
 });

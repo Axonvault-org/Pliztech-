@@ -3,8 +3,9 @@ import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { ProfileAvatarRing } from '@/components/profile/ProfileAvatarRing';
 import { ProfilePictureViewerModal } from '@/components/profile/ProfilePictureViewerModal';
-import { isRasterAvatarUrl } from '@/components/request/RequesterAvatar';
+import { avatarDisplayUrl } from '@/components/request/RequesterAvatar';
 import { Text } from '@/components/Text';
 
 function formatNaira(amount: number) {
@@ -33,6 +34,9 @@ export type ProfileSummaryCardProps = {
   isLoading?: boolean;
   /** Tap avatar photo to open full-screen preview */
   previewPhoto?: boolean;
+  /** My Profile: tap the circle to change the photo. Shows a camera badge. */
+  onEditPhoto?: () => void;
+  photoBusy?: boolean;
 };
 
 export function ProfileSummaryCard({
@@ -50,6 +54,8 @@ export function ProfileSummaryCard({
   requests = 0,
   isLoading = false,
   previewPhoto = true,
+  onEditPhoto,
+  photoBusy = false,
 }: ProfileSummaryCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -58,29 +64,42 @@ export function ProfileSummaryCard({
     setImageFailed(false);
   }, [avatarUrl]);
 
-  const canShowImage =
-    !maskAvatar && isRasterAvatarUrl(avatarUrl) && !imageFailed;
-  const canPreview = previewPhoto && canShowImage;
+  const displayUrl = avatarDisplayUrl(avatarUrl);
+  const canShowImage = !maskAvatar && Boolean(displayUrl) && !imageFailed;
+  const canPreview = previewPhoto && canShowImage && !onEditPhoto;
 
   const avatarBody = (
-    <View
-      style={[
-        styles.avatar,
-        { backgroundColor: maskAvatar ? '#9CA3AF' : avatarColor },
-      ]}
-    >
-      {canShowImage ? (
-        <Image
-          source={{ uri: avatarUrl!.trim() }}
-          style={styles.avatarImage}
-          contentFit="cover"
-          onError={() => setImageFailed(true)}
-        />
-      ) : isLoading && !fullName ? (
-        <ActivityIndicator color="#FFFFFF" />
-      ) : (
-        <Text style={styles.avatarText}>{maskAvatar ? '?' : initials}</Text>
-      )}
+    <View style={styles.avatarWrap}>
+      <ProfileAvatarRing imageSize={72} style={styles.avatarRing}>
+        <View
+          style={[
+            styles.avatar,
+            { backgroundColor: maskAvatar ? '#9CA3AF' : avatarColor },
+          ]}
+        >
+          {canShowImage ? (
+            <Image
+              source={{ uri: displayUrl! }}
+              style={styles.avatarImage}
+              contentFit="cover"
+              onError={() => setImageFailed(true)}
+            />
+          ) : isLoading && !fullName ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.avatarText}>{maskAvatar ? '?' : initials}</Text>
+          )}
+        </View>
+      </ProfileAvatarRing>
+      {onEditPhoto ? (
+        <View style={styles.cameraBadge} pointerEvents="none">
+          {photoBusy ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="camera" size={14} color="#FFFFFF" />
+          )}
+        </View>
+      ) : null}
     </View>
   );
 
@@ -88,7 +107,17 @@ export function ProfileSummaryCard({
     <>
       <View style={styles.card}>
       <View style={styles.topRow}>
-        {canPreview ? (
+        {onEditPhoto ? (
+          <Pressable
+            onPress={onEditPhoto}
+            disabled={photoBusy}
+            accessibilityRole="button"
+            accessibilityLabel="Change profile picture"
+            style={({ pressed }) => [pressed && !photoBusy && styles.avatarPressed]}
+          >
+            {avatarBody}
+          </Pressable>
+        ) : canPreview ? (
           <Pressable
             onPress={() => setPreviewOpen(true)}
             accessibilityRole="button"
@@ -149,7 +178,7 @@ export function ProfileSummaryCard({
 
       <ProfilePictureViewerModal
         visible={previewOpen}
-        imageUrl={canPreview ? avatarUrl ?? null : null}
+        imageUrl={canPreview ? displayUrl : null}
         title={fullName}
         onClose={() => setPreviewOpen(false)}
       />
@@ -175,18 +204,38 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginBottom: 20,
   },
+  avatarRing: {
+    marginRight: 0,
+  },
+  avatarWrap: {
+    marginRight: 16,
+    position: 'relative',
+  },
+  cameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#2E8BEA',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
   avatar: {
     width: 72,
     height: 72,
     borderRadius: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 16,
     overflow: 'hidden',
   },
   avatarImage: {
-    width: '100%',
-    height: '100%',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
   },
   avatarPressed: {
     opacity: 0.88,

@@ -12,7 +12,7 @@ import {
 export const SCREEN = {
   paddingHorizontal: 24,
   paddingVertical: 16,
-  contentPaddingBottom: 24,
+  contentPaddingBottom: 0,
 } as const;
 
 export interface ScreenProps {
@@ -28,6 +28,10 @@ export interface ScreenProps {
   contentStyle?: ViewStyle;
   /** When true, center content vertically (useful for splash/auth screens). Default: false */
   centerVertical?: boolean;
+  /** Enable only for screens with bottom controls that must stay above the device gesture area. */
+  includeBottomSafeArea?: boolean;
+  /** Optional bottom spacing inside the screen content. Defaults to no fixed gap. */
+  contentPaddingBottom?: number;
 }
 
 /**
@@ -51,6 +55,8 @@ export function Screen({
   scrollable = false,
   contentStyle,
   centerVertical = false,
+  includeBottomSafeArea = false,
+  contentPaddingBottom = SCREEN.contentPaddingBottom,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
 
@@ -58,7 +64,7 @@ export function Screen({
     flex: 1,
     backgroundColor,
     paddingTop: insets.top,
-    paddingBottom: insets.bottom,
+    paddingBottom: includeBottomSafeArea ? insets.bottom : 0,
     paddingLeft: Math.max(insets.left, SCREEN.paddingHorizontal),
     paddingRight: Math.max(insets.right, SCREEN.paddingHorizontal),
   };
@@ -67,7 +73,7 @@ export function Screen({
     flex: scrollable ? undefined : 1,
     justifyContent: centerVertical ? 'center' : undefined,
     paddingVertical: SCREEN.paddingVertical,
-    paddingBottom: SCREEN.contentPaddingBottom,
+    paddingBottom: contentPaddingBottom,
   };
 
   const content = (

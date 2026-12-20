@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Alert,
     FlatList,
     Pressable,
     StyleSheet,
@@ -13,11 +14,12 @@ import {
 import { Text } from '@/components/Text';
 
 import { ActivityRequestCard } from '@/components/activity/ActivityRequestCard';
+import { FulfillRequestSheet } from '@/components/activity/FulfillRequestSheet';
+import { CancelRequestDialog, CancelWithDonationsDialog } from '@/components/request/CancelRequestDialog';
 import { ActivityTypeFilters, type ActivityType } from '@/components/activity/ActivityTypeFilters';
 import { CommunityStories } from '@/components/activity/CommunityStories';
 import { GivingCard } from '@/components/activity/GivingCard';
 import { GivingSummaryCards } from '@/components/activity/GivingSummaryCards';
-import { PastRequestOverlay } from '@/components/activity/PastRequestOverlay';
 import { SummaryCards } from '@/components/activity/SummaryCards';
 import { AppHeaderLogoRow } from '@/components/layout/AppHeaderLogoRow';
 import { Screen } from '@/components/Screen';
@@ -25,9 +27,11 @@ import { useCurrentUser } from '@/contexts/CurrentUserContext';
 import { useStoryIndicator } from '@/contexts/StoryIndicatorContext';
 import {
     begFeedItemToActivityRequest,
-    getBegById,
+    cancelOwnBeg,
+    fulfillOwnBeg,
     getMyBegs,
     summarizeActivityRequests,
+    type FulfillReason,
 } from '@/lib/api/beg';
 import {
     getMyDonations,
@@ -39,8 +43,9 @@ import { getAccessToken } from '@/lib/auth/access-token';
 import {
     isUnauthorizedSessionError,
     recoverFromUnauthorized,
+    withUnauthorizedRecovery,
 } from '@/lib/auth/session-expired';
-import { consumeStashedPastOverlayBegId } from '@/lib/navigation/post-donation-navigation';
+import { shareRequestLink } from '@/lib/beg/request-share';
 import type { ActivityRequest, GivingContribution } from '@/lib/types/activity';
 
 const MY_BEGS_PAGE_LIMIT = 100;
@@ -55,11 +60,10 @@ function firstQueryParam(value: string | string[] | undefined): string {
 export default function ActivityScreen() {
   const { signOut } = useCurrentUser();
   const { hasUnseenStories, markStoriesSeen, refreshStoryStatus } = useStoryIndicator();
-  const params = useLocalSearchParams<{ openPastBeg?: string | string[] }>();
-  const openPastBegParam = useMemo(
-    () => firstQueryParam(params.openPastBeg),
-    [params.openPastBeg]
-  );
+  const params = useLocalSearchParams<{
+    tab?: string | string[];
+  }>();
+  const tabParam = useMemo(() => firstQueryParam(params.tab), [params.tab]);
 
   const [activeTab, setActiveTab] = useState<ActivityType>('requests');
 
@@ -72,6 +76,13 @@ export default function ActivityScreen() {
     funded: 0,
     active: 0,
   });
+  const [fulfillTarget, setFulfillTarget] = useState<ActivityRequest | null>(null);
+  const [fulfillStep, setFulfillStep] = useState<'reason' | 'success'>('reason');
+  const [fulfillBusy, setFulfillBusy] = useState(false);
+  const [fulfilledAmount, setFulfilledAmount] = useState(0);
+  const [cancelTarget, setCancelTarget] = useState<ActivityRequest | null>(null);
+  const [donationsCancelTarget, setDonationsCancelTarget] = useState<ActivityRequest | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
 
   const [givingLoading, setGivingLoading] = useState(false);
   const [givingError, setGivingError] = useState<string | null>(null);
@@ -84,14 +95,18 @@ export default function ActivityScreen() {
     avgGift: 0,
   });
 
-  /** Past / closed request detail overlay (funded, expired, cancelled). */
-  const [pastOverlayRequest, setPastOverlayRequest] = useState<ActivityRequest | null>(null);
-
   useFocusEffect(
     useCallback(() => {
       void refreshStoryStatus();
     }, [refreshStoryStatus])
   );
+
+  useEffect(() => {
+    if (tabParam === 'requests' || tabParam === 'giving' || tabParam === 'stories') {
+      setActiveTab(tabParam);
+      router.setParams({ tab: '' });
+    }
+  }, [tabParam]);
 
   useEffect(() => {
     if (activeTab === 'stories') {
@@ -200,45 +215,107 @@ export default function ActivityScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      const fromSession = consumeStashedPastOverlayBegId();
-      const overlayBegId = openPastBegParam || fromSession;
-      if (overlayBegId) {
-        void (async () => {
-          try {
-            const beg = await getBegById(overlayBegId);
-            setActiveTab('requests');
-            setPastOverlayRequest(begFeedItemToActivityRequest(beg));
-          } catch {
-            /* ignore — user can open the request from Giving if needed */
-          }
-          if (openPastBegParam) {
-            router.setParams({ openPastBeg: undefined });
-          }
-        })();
-      }
-
       if (activeTab === 'requests') {
         void loadMyRequests();
       }
       if (activeTab === 'giving') {
         void loadMyGiving();
       }
-    }, [activeTab, loadMyRequests, loadMyGiving, openPastBegParam])
+    }, [activeTab, loadMyRequests, loadMyGiving])
   );
 
   const handleActivityRequestPress = useCallback((item: ActivityRequest) => {
-    if (item.status === 'active' || item.status === 'pending') {
-      router.push({ pathname: '/(tabs)/request/[id]', params: { id: item.id } });
+    router.push({ pathname: '/(tabs)/request/[id]', params: { id: item.id } });
+  }, []);
+
+  const shareActivityRequest = useCallback((item: ActivityRequest) => {
+    void shareRequestLink(item.title, item.id).catch((error) => {
+      const message = error instanceof Error ? error.message : 'Could not open the share sheet.';
+      if (/abort|cancel|dismiss/i.test(message)) return;
+      Alert.alert('Could not share', message);
+    });
+  }, []);
+
+  const markActivityFulfilled = useCallback((item: ActivityRequest) => {
+    setFulfilledAmount(item.amountRaised);
+    setFulfillStep('reason');
+    setFulfillTarget(item);
+  }, []);
+
+  const closeFulfillSheet = useCallback(() => {
+    setFulfillTarget(null);
+    setFulfillStep('reason');
+    setFulfillBusy(false);
+  }, []);
+
+  const confirmFulfill = useCallback(
+    async (reason: FulfillReason, note: string) => {
+      if (!fulfillTarget || fulfillBusy) return;
+      setFulfillBusy(true);
+      try {
+        const result = await withUnauthorizedRecovery(signOut, (token) =>
+          fulfillOwnBeg(token, fulfillTarget.id, reason, note)
+        );
+        setFulfilledAmount(result.amountRaised);
+        setFulfillStep('success');
+        void loadMyRequests();
+      } catch (error) {
+        Alert.alert('Could not mark as fulfilled', formatPlizApiErrorForUser(error));
+      } finally {
+        setFulfillBusy(false);
+      }
+    },
+    [fulfillBusy, fulfillTarget, loadMyRequests, signOut]
+  );
+
+  const withdrawAfterFulfill = useCallback(() => {
+    const target = fulfillTarget;
+    const amount = fulfilledAmount;
+    closeFulfillSheet();
+    if (!target || amount <= 0) return;
+    router.push({
+      pathname: '/(tabs)/withdraw-funds',
+      params: {
+        step: '2',
+        begId: target.id,
+        amount: String(amount),
+      },
+    });
+  }, [closeFulfillSheet, fulfillTarget, fulfilledAmount]);
+
+  const cancelActivityRequest = useCallback((item: ActivityRequest) => {
+    if (item.amountRaised > 0) {
+      setDonationsCancelTarget(item);
       return;
     }
-    setPastOverlayRequest(item);
+    setCancelTarget(item);
   }, []);
+
+  const confirmCancelActivityRequest = useCallback(async () => {
+    if (!cancelTarget || cancelBusy) return;
+    setCancelBusy(true);
+    try {
+      await withUnauthorizedRecovery(signOut, (token) => cancelOwnBeg(token, cancelTarget.id));
+      setCancelTarget(null);
+      void loadMyRequests();
+    } catch (error) {
+      Alert.alert('Could not cancel', formatPlizApiErrorForUser(error));
+    } finally {
+      setCancelBusy(false);
+    }
+  }, [cancelBusy, cancelTarget, loadMyRequests, signOut]);
 
   const renderRequestItem = useCallback(
     ({ item }: { item: ActivityRequest }) => (
-      <ActivityRequestCard request={item} onRequestPress={handleActivityRequestPress} />
+      <ActivityRequestCard
+        request={item}
+        onRequestPress={handleActivityRequestPress}
+        onShare={shareActivityRequest}
+        onMarkFulfilled={markActivityFulfilled}
+        onCancelRequest={cancelActivityRequest}
+      />
     ),
-    [handleActivityRequestPress]
+    [cancelActivityRequest, handleActivityRequestPress, markActivityFulfilled, shareActivityRequest]
   );
 
   const renderGivingItem = useCallback(
@@ -423,8 +500,47 @@ export default function ActivityScreen() {
   );
 
   return (
-    <Screen backgroundColor="#FFFFFF">
+    <Screen
+      backgroundColor="#FFFFFF"
+      includeBottomSafeArea={false}
+      contentPaddingBottom={0}
+    >
       <AppHeaderLogoRow />
+
+      <CancelWithDonationsDialog
+        visible={donationsCancelTarget != null}
+        amountRaised={donationsCancelTarget?.amountRaised ?? 0}
+        onClose={() => setDonationsCancelTarget(null)}
+        onMarkFulfilled={() => {
+          const item = donationsCancelTarget;
+          setDonationsCancelTarget(null);
+          if (item) markActivityFulfilled(item);
+        }}
+      />
+
+      <CancelRequestDialog
+        visible={cancelTarget != null}
+        busy={cancelBusy}
+        onKeep={() => {
+          if (cancelBusy) return;
+          setCancelTarget(null);
+        }}
+        onConfirm={() => void confirmCancelActivityRequest()}
+      />
+
+      <FulfillRequestSheet
+        visible={fulfillTarget != null}
+        step={fulfillStep}
+        amountRaised={fulfilledAmount}
+        busy={fulfillBusy}
+        onClose={closeFulfillSheet}
+        onConfirm={(reason, note) => void confirmFulfill(reason, note)}
+        onDone={() => {
+          closeFulfillSheet();
+          void loadMyRequests();
+        }}
+        onWithdraw={withdrawAfterFulfill}
+      />
 
       <FlatList<ListItem>
         data={typedListData}
@@ -438,12 +554,6 @@ export default function ActivityScreen() {
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-      />
-
-      <PastRequestOverlay
-        visible={pastOverlayRequest != null}
-        summary={pastOverlayRequest}
-        onClose={() => setPastOverlayRequest(null)}
       />
     </Screen>
   );

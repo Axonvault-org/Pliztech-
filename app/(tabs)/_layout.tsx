@@ -21,6 +21,8 @@ export default function TabLayout() {
     segment === 'community-purse' || segment === 'community-pulse'
   );
 
+  const isPublicRequestRoute = (segments as readonly string[]).includes('request');
+
   useAndroidAuthenticatedBackHandler(Boolean(user));
 
   /** Only block the tab stack during the initial session resolve, not background `/me` refetches. */
@@ -32,7 +34,7 @@ export default function TabLayout() {
     );
   }
 
-  if (!user && !isCommunityPurseRoute) {
+  if (!user && !isCommunityPurseRoute && !isPublicRequestRoute) {
     return <Redirect href="/(auth)/login" />;
   }
 

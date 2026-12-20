@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
 import { getUnreadNotificationCount } from '@/lib/api/notifications';
+import { setAppIconBadge } from '@/lib/notifications/app-icon-badge';
 import { queryKeys } from '@/lib/query/query-keys';
 import { STALE_TIMES } from '@/lib/query/stale-times';
 import { getAccessToken } from '@/lib/auth/access-token';
@@ -39,6 +41,11 @@ export function useUnreadNotificationCount() {
     },
     staleTime: STALE_TIMES.unreadCount,
   });
+
+  useEffect(() => {
+    if (query.data == null) return;
+    void setAppIconBadge(query.data);
+  }, [query.data]);
 
   return {
     unreadCount: query.data ?? 0,

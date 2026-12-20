@@ -1,6 +1,9 @@
 /** Matches backend BegService limits. */
-export const BEG_MAX_DESCRIPTION_WORDS = 40;
+export const BEG_MIN_DESCRIPTION_WORDS = 10;
+export const BEG_MAX_DESCRIPTION_WORDS = 60;
 export const BEG_MAX_DESCRIPTION_CHARS = 300;
+export const BEG_MAX_TITLE_CHARS = 50;
+export const BEG_MAX_UPDATE_WORDS = 100;
 
 export function countDescriptionWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;

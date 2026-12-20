@@ -2,7 +2,6 @@ import { Tabs } from 'expo-router';
 import { View } from 'react-native';
 
 import { CustomTabBar } from '@/components/CustomTabBar';
-import { SupportChatFab } from '@/components/support/SupportChatFab';
 
 export default function MainTabLayout() {
   return (
@@ -18,9 +17,9 @@ export default function MainTabLayout() {
         <Tabs.Screen name="browse" options={{ title: 'Browse' }} />
         <Tabs.Screen name="create" options={{ title: 'Create' }} />
         <Tabs.Screen name="activity" options={{ title: 'Activity' }} />
-        <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+        <Tabs.Screen name="chat" options={{ title: 'Support' }} />
+        <Tabs.Screen name="profile" options={{ href: null }} />
       </Tabs>
-      <SupportChatFab />
     </View>
   );
 }

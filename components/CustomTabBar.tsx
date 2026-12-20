@@ -1,9 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
+import AddPlusIcon from '@/assets/icons/activity-menu/add-plus.svg';
 import { Text } from '@/components/Text';
 import { useStoryIndicator } from '@/contexts/StoryIndicatorContext';
+import { useUnreadSupportMessageCount } from '@/hooks/useUnreadSupportMessageCount';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const BRAND_BLUE = '#2E8BEA';
@@ -12,10 +15,24 @@ const TAB_INACTIVE = '#6B7280';
 export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const { hasUnseenStories } = useStoryIndicator();
-  const routes = state.routes;
+  const { unreadCount: unreadSupportCount } = useUnreadSupportMessageCount();
+  const routes = state.routes.filter((route) => route.name !== 'profile');
+  const focusedOptions = descriptors[state.routes[state.index]?.key]?.options;
+  const focusedTabBarStyle = StyleSheet.flatten(focusedOptions?.tabBarStyle) as
+    | ViewStyle
+    | undefined;
+
+  if (focusedTabBarStyle?.display === 'none') {
+    return null;
+  }
 
   return (
-    <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View
+      style={[
+        styles.container,
+        { paddingBottom: Math.max(insets.bottom - 8, 6) },
+      ]}
+    >
       {routes.map((route) => {
         const { options } = descriptors[route.key];
         const routeIndex = state.routes.findIndex((r) => r.key === route.key);
@@ -40,13 +57,20 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
             <View key={route.key} style={styles.tabWrapper}>
               <Pressable
                 onPress={onPress}
-                style={styles.floatingButton}
+                style={({ pressed }) => [styles.floatingButton, pressed && styles.floatingButtonPressed]}
                 accessibilityRole="button"
                 accessibilityLabel={
                   typeof options.tabBarLabel === 'string' ? options.tabBarLabel : route.name
                 }
               >
-                <Ionicons name="add" size={32} color="#FFFFFF" />
+                <LinearGradient
+                  colors={['#2B7FE0', '#16284A']}
+                  start={{ x: 0, y: 0.5 }}
+                  end={{ x: 1, y: 0.5 }}
+                  style={styles.floatingGradient}
+                >
+                  <AddPlusIcon />
+                </LinearGradient>
               </Pressable>
             </View>
           );
@@ -61,7 +85,11 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
               ? 'search-outline'
               : route.name === 'activity'
                 ? 'stats-chart-outline'
-                : 'person-outline';
+                : route.name === 'chat'
+                  ? isFocused
+                    ? 'chatbubbles'
+                    : 'chatbubbles-outline'
+                  : 'ellipse-outline';
 
         return (
           <Pressable
@@ -82,6 +110,13 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
                   accessibilityLabel="New community story"
                 />
               ) : null}
+              {route.name === 'chat' && unreadSupportCount > 0 ? (
+                <View style={styles.messageBadge}>
+                  <Text style={styles.messageBadgeText}>
+                    {unreadSupportCount > 99 ? '99+' : unreadSupportCount}
+                  </Text>
+                </View>
+              ) : null}
             </View>
             <Text style={[styles.label, { color }]}>{options.title ?? route.name}</Text>
           </Pressable>
@@ -97,7 +132,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E5E7EB',
-    paddingTop: 8,
+    paddingTop: 2,
     paddingHorizontal: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -2 },
@@ -128,24 +163,53 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
   },
+  messageBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -9,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: '#EF4444',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  messageBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+    lineHeight: 11,
+  },
   tabWrapper: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   floatingButton: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: BRAND_BLUE,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 4,
+    borderColor: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
     marginTop: Platform.OS === 'ios' ? -24 : -28,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
+    shadowColor: '#2B7FE0',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
     shadowRadius: 8,
     elevation: 8,
+  },
+  floatingButtonPressed: {
+    opacity: 0.9,
+  },
+  floatingGradient: {
+    flex: 1,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
     fontSize: 12,

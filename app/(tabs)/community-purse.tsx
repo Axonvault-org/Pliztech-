@@ -18,7 +18,7 @@ import { CTAButton } from '@/components/CTAButton';
 import { DonationTermsConsent } from '@/components/compliance/DonationTermsConsent';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
-import { useCurrentUser } from '@/contexts/CurrentUserContext';
+import { displayFullName, useCurrentUser } from '@/contexts/CurrentUserContext';
 import {
   getCommunityPulseFeed,
   getCommunityPulseWebRedirectUrl,
@@ -128,7 +128,7 @@ export default function CommunityPulseScreen() {
         Platform.OS === 'web' ? getCommunityPulseWebRedirectUrl() : getPaymentNativeCallbackUrl();
       const result = await initializeCommunityPulseDonation(token, {
         amount: numericAmount,
-        donorName: user?.profile?.displayName ?? user?.username,
+        donorName: displayFullName(user) || user?.username,
         donorEmail: user?.email ?? 'community@plz.ng',
         isAnonymous,
         message: message.trim() || undefined,
@@ -243,12 +243,34 @@ export default function CommunityPulseScreen() {
             maxLength={500}
             multiline
           />
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleCopy}>
-              <Text style={styles.toggleTitle}>Donate anonymously</Text>
-              <Text style={styles.toggleSubtitle}>Hide your name from the community feed.</Text>
+          <View style={[styles.toggleRow, isAnonymous && styles.toggleRowOn]}>
+            <Pressable
+              style={styles.toggleCopyButton}
+              onPress={() => setIsAnonymous((on) => !on)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: isAnonymous }}
+            >
+              <View style={[styles.toggleIcon, isAnonymous && styles.toggleIconOn]}>
+                <Ionicons
+                  name={isAnonymous ? 'eye-off' : 'eye-off-outline'}
+                  size={18}
+                  color={isAnonymous ? '#2E8BEA' : '#475569'}
+                />
+              </View>
+              <View style={styles.toggleCopy}>
+                <Text style={styles.toggleTitle}>Donate anonymously</Text>
+                <Text style={styles.toggleSubtitle}>Hide your name from the community feed.</Text>
+              </View>
+            </Pressable>
+            <View style={styles.toggleSwitch}>
+              <Switch
+                value={isAnonymous}
+                onValueChange={setIsAnonymous}
+                trackColor={{ false: '#94A3B8', true: '#2E8BEA' }}
+                thumbColor="#FFFFFF"
+                ios_backgroundColor="#94A3B8"
+              />
             </View>
-            <Switch value={isAnonymous} onValueChange={setIsAnonymous} />
           </View>
           <CTAButton
             label={busy ? 'Opening payment...' : 'Donate to Community Purse'}
@@ -265,10 +287,11 @@ export default function CommunityPulseScreen() {
         ) : (
           feed!.donations.map((d) => (
             <View key={d.id} style={styles.donationRow}>
-              <View>
+              <View style={styles.donationCopy}>
                 <Text style={styles.donorName}>{d.donor_name}</Text>
                 {d.message ? <Text style={styles.donorMessage}>{d.message}</Text> : null}
               </View>
+              <Text style={styles.donorAmount}>{formatNaira(d.amount)}</Text>
             </View>
           ))
         )}
@@ -397,14 +420,50 @@ const styles = StyleSheet.create({
     paddingTop: 14,
   },
   toggleRow: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
+    marginTop: 4,
     marginBottom: 16,
+    paddingLeft: 12,
+    paddingRight: 18,
+    paddingTop: 14,
+    paddingBottom: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#94A3B8',
+    backgroundColor: '#F8FAFC',
+  },
+  toggleRowOn: {
+    borderColor: '#2E8BEA',
+    backgroundColor: '#EFF6FF',
+  },
+  toggleIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E2E8F0',
+  },
+  toggleIconOn: {
+    backgroundColor: '#DBEAFE',
+  },
+  toggleCopyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flexShrink: 1,
   },
   toggleCopy: {
-    flex: 1,
-    paddingRight: 14,
+    flexShrink: 1,
+    justifyContent: 'center',
+  },
+  toggleSwitch: {
+    justifyContent: 'center',
+    alignSelf: 'center',
   },
   toggleTitle: {
     fontWeight: '700',
@@ -421,9 +480,16 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
   },
   donationRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
     paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#F3F4F6',
+  },
+  donationCopy: {
+    flex: 1,
   },
   donorName: {
     fontWeight: '700',
@@ -432,6 +498,9 @@ const styles = StyleSheet.create({
   donorMessage: {
     marginTop: 3,
     color: '#6B7280',
-    maxWidth: 280,
+  },
+  donorAmount: {
+    fontWeight: '700',
+    color: '#1F2937',
   },
 });

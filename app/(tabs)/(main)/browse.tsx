@@ -1,3 +1,4 @@
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -34,8 +35,26 @@ import { useCurrentUser } from '@/contexts/CurrentUserContext';
 import { useRequestSafetyActions } from '@/hooks/useRequestSafetyActions';
 import { buildRequestCardSafetyMenu } from '@/components/request/request-card-safety';
 import { reportBeg } from '@/lib/api/reports';
+import {
+  exitToCreateRequestFlow,
+  isCreateRequestFlow,
+} from '@/lib/navigation/donation-request-flow';
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && value[0]) return value[0];
+  return undefined;
+}
 
 export default function BrowseScreen() {
+  const flowParams = useLocalSearchParams<{
+    returnTo?: string | string[];
+    amountRequested?: string | string[];
+  }>();
+  const returnTo = firstParam(flowParams.returnTo);
+  const amountRequested = firstParam(flowParams.amountRequested);
+  const fromCreateRequest = isCreateRequestFlow(returnTo);
+
   const { user, signOut } = useCurrentUser();
   const {
     hiddenBegIds,
@@ -63,12 +82,15 @@ export default function BrowseScreen() {
         category: apiCategory,
         accessToken: token,
       });
-      return begs.map(feedBegToBrowseRequest);
+      return begs;
     },
     staleTime: STALE_TIMES.begsFeed,
   });
 
-  const requests = begsQuery.data ?? [];
+  const requests = useMemo(
+    () => (begsQuery.data ?? []).map(feedBegToBrowseRequest),
+    [begsQuery.data]
+  );
   const loading = begsQuery.isLoading;
   const refreshing = begsQuery.isFetching && !begsQuery.isLoading;
   const error =
@@ -184,7 +206,7 @@ export default function BrowseScreen() {
   );
 
   return (
-    <Screen backgroundColor="#FFFFFF">
+    <Screen backgroundColor="#FFFFFF" includeBottomSafeArea={false}>
       <AppHeaderLogoRow />
 
       <FlatList

@@ -4,7 +4,7 @@ import { Pressable, StyleSheet } from 'react-native';
 
 import { Text } from '@/components/Text';
 
-const BRAND_BLUE = '#2E8BEA';
+const BRAND_BLUE = '#2B8AEB';
 
 export type BegCardActionButtonProps = {
   begId: string;
@@ -45,9 +45,9 @@ export function BegCardDonateButton({
       }
     >
       <Ionicons
-        name={isView ? 'eye-outline' : 'heart'}
-        size={14}
-        color={BRAND_BLUE}
+        name={isView ? 'eye-outline' : 'heart-outline'}
+        size={15}
+        color="#FFFFFF"
       />
       <Text style={styles.label}>
         {isView ? 'View' : 'Donate'}
@@ -62,12 +62,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    height: 34,
     paddingHorizontal: 14,
-    paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
+    backgroundColor: BRAND_BLUE,
   },
   buttonPressed: {
     opacity: 0.92,
@@ -76,6 +74,6 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     fontWeight: '700',
-    color: BRAND_BLUE,
+    color: '#FFFFFF',
   },
 });

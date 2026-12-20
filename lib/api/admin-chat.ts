@@ -3,14 +3,41 @@ import { isWebAuthEnvironment } from '@/lib/auth/web-auth';
 
 import { apiFailureFromResponseJson, PlizApiError } from './types';
 
+export type AdminChatMessageAttachment = {
+  kind: 'image' | 'document';
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string | null;
+};
+
 export type AdminChatMessage = {
   id: string;
   chatId: string;
+  senderId?: string;
   senderType: 'admin' | 'user';
   senderName: string;
   content: string;
+  attachment?: AdminChatMessageAttachment | null;
+  /** PLZ-44: reply to another message in the same thread. */
+  replyToMessageId?: string | null;
+  replyTo?: {
+    id: string;
+    senderType: 'admin' | 'user';
+    senderName: string;
+    contentSnippet: string;
+  } | null;
+  editedAt?: string | null;
+  /** PLZ-49: recipient's client received the message (e.g. other party online). */
+  deliveredAt?: string | null;
+  /** PLZ-49: other party opened the thread and saw the message. */
+  readAt?: string | null;
   isRead: boolean;
   createdAt: string;
+  /** Server hint: still within edit window for current user. */
+  canEdit?: boolean;
+  /** Client-only: optimistic send lifecycle (PLZ-43). */
+  sendState?: 'sending' | 'sent' | 'failed';
 };
 
 export type AdminChatLastMessage = {
@@ -22,8 +49,9 @@ export type AdminChatLastMessage = {
 export type AdminChatSummary = {
   id: string;
   status: string;
+  closeReason?: 'manual' | 'inactivity' | string | null;
   user?: { id: string; name: string; isOnline?: boolean };
-  admin: { id: string; name: string };
+  admin: { id: string; name: string; isOnline?: boolean };
   lastMessage?: AdminChatLastMessage | null;
   messages?: AdminChatMessage[];
   unreadCount?: number;
@@ -61,16 +89,46 @@ export type SupportUnreadCount = {
 };
 
 async function authFetch(accessToken: string, path: string, init?: RequestInit): Promise<Response> {
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
   return fetch(apiUrl(path), {
     ...init,
     headers: {
       Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
       Authorization: `Bearer ${accessToken}`,
       ...(init?.headers ?? {}),
     },
     credentials: isWebAuthEnvironment() ? 'include' : 'omit',
   });
+}
+
+/**
+ * Open or create the user's direct support thread (PLZ-52). Optional `content`
+ * sends the first message in the same request.
+ */
+export async function startUserSupportChat(
+  accessToken: string,
+  options?: { content?: string }
+): Promise<AdminChatSummary> {
+  const res = await authFetch(accessToken, '/api/chat/admin/start', {
+    method: 'POST',
+    body: JSON.stringify(
+      options?.content != null && options.content.trim() !== ''
+        ? { content: options.content.trim() }
+        : {}
+    ),
+  });
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+  const data = json as { success?: boolean; data?: AdminChatSummary };
+  if (!res.ok || data.success !== true || !data.data) {
+    throw apiFailureFromResponseJson(json, res.status);
+  }
+  return data.data;
 }
 
 export async function getUserAdminChats(accessToken: string): Promise<AdminChatSummary[]> {
@@ -123,14 +181,53 @@ export async function getUserChatMessages(
   };
 }
 
+export async function sendUserChatMessageWithAttachment(
+  accessToken: string,
+  chatId: string,
+  file: { uri: string; name: string; mimeType: string },
+  options?: { content?: string; replyToMessageId?: string | null }
+): Promise<AdminChatMessage> {
+  const form = new FormData();
+  form.append('attachment', {
+    uri: file.uri,
+    name: file.name,
+    type: file.mimeType,
+  } as unknown as Blob);
+  if (options?.content?.trim()) form.append('content', options.content.trim());
+  if (options?.replyToMessageId != null && String(options.replyToMessageId).trim() !== '') {
+    form.append('replyToMessageId', options.replyToMessageId);
+  }
+  const res = await authFetch(accessToken, `/api/chat/admin/${encodeURIComponent(chatId)}/message`, {
+    method: 'POST',
+    body: form,
+  });
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch {
+    throw new PlizApiError('Invalid response from server', res.status);
+  }
+  const data = json as { success?: boolean; data?: AdminChatMessage };
+  if (!res.ok || data.success !== true || !data.data) {
+    throw apiFailureFromResponseJson(json, res.status);
+  }
+  return data.data;
+}
+
 export async function sendUserChatMessage(
   accessToken: string,
   chatId: string,
-  content: string
+  content: string,
+  options?: { replyToMessageId?: string | null }
 ): Promise<AdminChatMessage> {
   const res = await authFetch(accessToken, `/api/chat/admin/${encodeURIComponent(chatId)}/message`, {
     method: 'POST',
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({
+      content,
+      ...(options?.replyToMessageId != null && String(options.replyToMessageId).trim() !== ''
+        ? { replyToMessageId: options.replyToMessageId }
+        : {}),
+    }),
   });
   let json: unknown;
   try {

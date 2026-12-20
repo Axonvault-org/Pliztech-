@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/Text';
@@ -9,6 +11,7 @@ import { Text } from '@/components/Text';
 import { AppHeaderTitleRow } from '@/components/layout/AppHeaderTitleRow';
 import { KycVerificationBanner } from '@/components/profile/KycVerificationBanner';
 import { ProfileCompletionBanner } from '@/components/profile/ProfileCompletionBanner';
+import { ProfilePhotoActionsModal } from '@/components/profile/ProfilePhotoActionsModal';
 import { ProfileRow } from '@/components/profile/ProfileRow';
 import { ProfileSection } from '@/components/profile/ProfileSection';
 import { ProfileSummaryCard } from '@/components/profile/ProfileSummaryCard';
@@ -23,45 +26,34 @@ import {
 } from '@/contexts/CurrentUserContext';
 import { needsProfileCompletion } from '@/lib/user/request-readiness';
 import { updateProfile } from '@/lib/api/profile';
-import {
-  getNotificationPreferences,
-  patchNotificationPreferences,
-} from '@/lib/api/notification-preferences';
-import { syncPushTokenRegistration } from '@/hooks/usePushNotifications';
+import { removeProfilePicture, uploadProfilePicture } from '@/lib/api/profile-picture';
+import { formatPlizApiErrorForUser } from '@/lib/api/types';
 import { getAccessToken } from '@/lib/auth/access-token';
 import {
-  isUnauthorizedSessionError,
-  recoverFromUnauthorized,
+  withUnauthorizedRecovery,
 } from '@/lib/auth/session-expired';
+import { queryKeys } from '@/lib/query/query-keys';
 import { useProfilePictureQuery } from '@/hooks/queries/useHomeQueries';
+
+function mimeFromUri(uri: string): string {
+  const lower = uri.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.heic')) return 'image/heic';
+  return 'image/jpeg';
+}
 
 export default function ProfileScreen() {
   const appVersion = Constants.expoConfig?.version ?? '—';
   const { user, isLoading, refreshUser, signOut } = useCurrentUser();
-  const [anonToggling, setAnonToggling] = useState(false);
+  const queryClient = useQueryClient();
+  const anonToggleLock = useRef(false);
+  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const profilePictureQuery = useProfilePictureQuery(signOut);
 
   const [anonymousMode, setAnonymousMode] = useState(false);
-  const [pushEnabled, setPushEnabled] = useState(true);
-  const [pushPrefsLoading, setPushPrefsLoading] = useState(true);
   const profilePicture = profilePictureQuery.data ?? null;
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const prefs = await getNotificationPreferences();
-        if (!cancelled) setPushEnabled(prefs.pushEnabled);
-      } catch {
-        /* keep default */
-      } finally {
-        if (!cancelled) setPushPrefsLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     setAnonymousMode(user?.profile?.isAnonymous ?? false);
@@ -81,6 +73,62 @@ export default function ProfileScreen() {
   const givenNaira = Math.round(Number(stats?.totalDonated) || 0);
   const peopleHelped = stats?.peopleHelped ?? 0;
   const requestsCount = stats?.requestsCount ?? 0;
+  const canRemovePhoto =
+    profilePicture?.avatarType === 'photo' || profilePicture?.avatarType === 'library';
+
+  const refreshPhoto = useCallback(async () => {
+    await Promise.all([
+      refreshUser(),
+      queryClient.invalidateQueries({ queryKey: queryKeys.profilePicture }),
+    ]);
+  }, [queryClient, refreshUser]);
+
+  const uploadPhoto = useCallback(async () => {
+    if (photoBusy) return;
+    setPhotoMenuOpen(false);
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow photo access to upload a profile picture.');
+      return;
+    }
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.85,
+    });
+    if (picked.canceled || !picked.assets[0]) return;
+    const asset = picked.assets[0];
+    setPhotoBusy(true);
+    try {
+      await withUnauthorizedRecovery(signOut, (token) =>
+        uploadProfilePicture(token, {
+          uri: asset.uri,
+          name: asset.fileName ?? `avatar-${Date.now()}.jpg`,
+          type: asset.mimeType ?? mimeFromUri(asset.uri),
+        })
+      );
+      await refreshPhoto();
+    } catch (e) {
+      Alert.alert('Could not upload', formatPlizApiErrorForUser(e));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }, [photoBusy, refreshPhoto, signOut]);
+
+  const removePhoto = useCallback(async () => {
+    if (photoBusy) return;
+    setPhotoBusy(true);
+    try {
+      await withUnauthorizedRecovery(signOut, (token) => removeProfilePicture(token));
+      await refreshPhoto();
+      setPhotoMenuOpen(false);
+    } catch (e) {
+      Alert.alert('Could not remove photo', formatPlizApiErrorForUser(e));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }, [photoBusy, refreshPhoto, signOut]);
 
   return (
     <Screen backgroundColor="#F9FAFB" scrollable>
@@ -101,7 +149,9 @@ export default function ProfileScreen() {
           helped={peopleHelped}
           requests={requestsCount}
           isLoading={showCardLoading}
-          previewPhoto
+          previewPhoto={false}
+          onEditPhoto={() => setPhotoMenuOpen(true)}
+          photoBusy={photoBusy}
         />
 
         {user && needsProfileCompletion(user) ? (
@@ -122,12 +172,6 @@ export default function ProfileScreen() {
             onPress={() => router.push('/(tabs)/personal-info')}
           />
           <ProfileRow
-            icon="camera-outline"
-            title="Profile Picture"
-            subtitle="Upload a photo or choose an avatar"
-            onPress={() => router.push('/(tabs)/profile-picture' as import('expo-router').Href)}
-          />
-          <ProfileRow
             icon="wallet-outline"
             title="Withdraw Funds"
             subtitle="Cash out when funded or after a request ends"
@@ -144,52 +188,37 @@ export default function ProfileScreen() {
 
         <ProfileSection title="Settings">
           <ProfileRow
-            icon="notifications-outline"
-            title="Push Notifications"
-            subtitle="Alerts for donations, approvals, and replies"
-            showArrow={false}
-            showToggle
-            toggleValue={pushEnabled}
-            onToggleChange={async (value) => {
-              if (pushPrefsLoading) return;
-              setPushEnabled(value);
-              try {
-                await patchNotificationPreferences({ pushEnabled: value });
-                if (value) await syncPushTokenRegistration();
-              } catch {
-                setPushEnabled(!value);
-                Alert.alert('Push notifications', 'Could not update your preference. Try again.');
-              }
-            }}
-            disabled={pushPrefsLoading}
-          />
-          <ProfileRow
             icon="sync-outline"
             title="Anonymous Mode"
             subtitle="Hides your name, photo, and contact on your profile"
             showArrow={false}
             showToggle
             toggleValue={anonymousMode}
-            onToggleChange={async (next) => {
-              if (anonToggling) return;
-              const token = await getAccessToken();
-              if (!token) {
-                Alert.alert('Sign in required', 'Please log in again to update privacy.');
-                return;
-              }
-              setAnonToggling(true);
-              try {
-                await updateProfile(token, { isAnonymous: next });
-                setAnonymousMode(next);
-                await refreshUser();
-              } catch {
-                Alert.alert(
-                  'Could not update',
-                  'We could not update anonymous mode. Check your connection and try again.'
-                );
-              } finally {
-                setAnonToggling(false);
-              }
+            onToggleChange={(next) => {
+              if (anonToggleLock.current) return;
+              const previous = anonymousMode;
+              setAnonymousMode(next);
+              anonToggleLock.current = true;
+              void (async () => {
+                try {
+                  const token = await getAccessToken();
+                  if (!token) {
+                    setAnonymousMode(previous);
+                    Alert.alert('Sign in required', 'Please log in again to update privacy.');
+                    return;
+                  }
+                  await updateProfile(token, { isAnonymous: next });
+                  await refreshUser();
+                } catch {
+                  setAnonymousMode(previous);
+                  Alert.alert(
+                    'Could not update',
+                    'We could not update anonymous mode. Check your connection and try again.'
+                  );
+                } finally {
+                  anonToggleLock.current = false;
+                }
+              })();
             }}
           />
           <ProfileRow
@@ -236,6 +265,16 @@ export default function ProfileScreen() {
 
         <Text style={styles.version}>Plz v{appVersion}</Text>
       </View>
+      <ProfilePhotoActionsModal
+        visible={photoMenuOpen}
+        canRemove={canRemovePhoto}
+        busy={photoBusy}
+        onUpload={() => void uploadPhoto()}
+        onRemove={() => void removePhoto()}
+        onClose={() => {
+          if (!photoBusy) setPhotoMenuOpen(false);
+        }}
+      />
     </Screen>
   );
 }
